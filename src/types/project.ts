@@ -66,10 +66,25 @@ export interface ContentBounds {
   height: number;
 }
 
+export type EquationHighlightMode = 'none' | 'color' | 'pulse' | 'box' | 'glow';
+
+export interface EquationStep {
+  id: string;
+  latex: string;
+  highlight: EquationHighlightMode;
+  color?: string;
+}
+
+export type ManimParamValue =
+  | string
+  | number
+  | boolean
+  | EquationStep[];
+
 export interface ManimClipConfig {
   mode: ManimAuthorMode;
   presetId?: string;
-  params?: Record<string, string | number | boolean>;
+  params?: Record<string, ManimParamValue>;
   code: string;
   prompt?: string;
   cacheKey?: string;
@@ -117,6 +132,19 @@ export interface TimelineTransition {
   morphStatus?: 'idle' | 'rendering' | 'ready' | 'error';
 }
 
+export interface TextOverlayConfig {
+  text: string;
+  fontSize: number;
+  color: string;
+  fontFamily?: string;
+  fontWeight?: 'normal' | 'bold';
+  textAlign?: 'left' | 'center' | 'right';
+  bgEnabled?: boolean;
+  bgColor?: string;
+  bgOpacity?: number;
+  outlineEnabled?: boolean;
+}
+
 export interface TimelineClip {
   id: string;
   trackId: string;
@@ -138,11 +166,7 @@ export interface TimelineClip {
   audio: AudioState;
   keyframes: KeyframeMap;
   manim?: ManimClipConfig;
-  textOverlay?: {
-    text: string;
-    fontSize: number;
-    color: string;
-  };
+  textOverlay?: TextOverlayConfig;
 }
 
 export type TrackKind = 'video' | 'overlay' | 'audio';

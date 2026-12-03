@@ -41,6 +41,7 @@ export async function exportProjectToMp4(
 
   // Gather clips bottom-to-top
   const visualClips: TimelineClip[] = [];
+  const textClips: TimelineClip[] = [];
   const audioClips: TimelineClip[] = [];
 
   const reversedTracks = [...project.trackOrder].reverse();
@@ -59,6 +60,8 @@ export async function exportProjectToMp4(
           visualClips.push(clip);
         } else if (clip.kind === 'manim' && clip.manim?.outputPath) {
           visualClips.push(clip);
+        } else if (clip.kind === 'text') {
+          textClips.push(clip);
         }
       }
       if (!track.muted && !clip.audio.muted) {
@@ -76,7 +79,7 @@ export async function exportProjectToMp4(
   }
 
   let totalDuration = 1;
-  for (const c of [...visualClips, ...audioClips]) {
+  for (const c of [...visualClips, ...textClips, ...audioClips]) {
     totalDuration = Math.max(totalDuration, c.startTime + c.duration);
   }
 
@@ -171,6 +174,33 @@ export async function exportProjectToMp4(
     );
     lastVideoLabel = mOut;
     inputIdx++;
+  }
+
+  // Render Text Overlay clips via FFmpeg drawtext
+  for (let tIdx = 0; tIdx < textClips.length; tIdx++) {
+    const clip = textClips[tIdx];
+    const tx = clip.textOverlay;
+    const rawText = (tx?.text ?? clip.name)
+      .replace(/\\/g, '\\\\')
+      .replace(/:/g, '\\:')
+      .replace(/'/g, "\\'");
+    const fontSize = Math.round((tx?.fontSize ?? 56) * (height / 1080) * clip.transform.scaleY);
+    const fontColor = tx?.color ?? '#ffffff';
+    const ox = Math.round(clip.transform.x);
+    const oy = Math.round(clip.transform.y);
+    const endT = (clip.startTime + clip.duration).toFixed(3);
+    const outLabel = `tout${tIdx}`;
+
+    const boxPart = tx?.bgEnabled
+      ? `:box=1:boxcolor=${tx.bgColor || '#000000'}@${(tx.bgOpacity ?? 0.65).toFixed(2)}:boxborderw=14`
+      : '';
+    const borderPart =
+      tx?.outlineEnabled ?? true ? ':borderw=2:bordercolor=black@0.85' : '';
+
+    filterParts.push(
+      `[${lastVideoLabel}]drawtext=text='${rawText}':fontsize=${Math.max(12, fontSize)}:fontcolor=${fontColor}${boxPart}${borderPart}:x=(w-text_w)/2+(${ox}):y=(h-text_h)/2+(${oy}):enable='between(t,${clip.startTime.toFixed(3)},${endT})'[${outLabel}]`
+    );
+    lastVideoLabel = outLabel;
   }
 
   const audioLabels: string[] = [];

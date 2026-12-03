@@ -1,4 +1,5 @@
-﻿import { tokenizeLatexForManim } from './manimMorph';
+﻿import type { EquationStep, ManimParamValue } from '../types/project';
+import { tokenizeLatexForManim } from './manimMorph';
 
 export type PresetFieldType = 'text' | 'number' | 'color' | 'select' | 'boolean';
 
@@ -19,7 +20,7 @@ export interface ManimPresetDefinition {
   subtitle: string;
   badge: string;
   accentGradient: string;
-  defaultParams: Record<string, string | number | boolean>;
+  defaultParams: Record<string, ManimParamValue>;
   fields: PresetField[];
 }
 
@@ -27,21 +28,19 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
   {
     id: 'equation_morph',
     title: 'Step-by-Step Equation Morph',
-    subtitle: 'Solve an equation line by line with smooth morphing',
+    subtitle: 'Start with 1 equation and add as many morph steps as you need',
     badge: 'Algebra',
     accentGradient: 'from-teal-500/20 to-cyan-500/10 border-teal-500/40',
     defaultParams: {
-      step1: 'x^2 + 2x = 8',
-      step2: 'x^2 + 2x - 8 = 0',
-      step3: '(x + 4)(x - 2) = 0',
-      highlightColor: '#2dd4bf',
+      steps: [
+        { id: 'step_1', latex: 'x^2 + 2x = 8', highlight: 'none', color: '#2dd4bf' },
+      ],
+      baseColor: '#ffffff',
+      accentColor: '#2dd4bf',
       speed: 1,
     },
     fields: [
-      { key: 'step1', label: 'Step 1 Equation (LaTeX)', type: 'text', placeholder: 'x^2 + 2x = 8' },
-      { key: 'step2', label: 'Step 2 Equation (LaTeX)', type: 'text', placeholder: 'x^2 + 2x - 8 = 0' },
-      { key: 'step3', label: 'Step 3 Equation (LaTeX)', type: 'text', placeholder: '(x + 4)(x - 2) = 0' },
-      { key: 'highlightColor', label: 'Highlight Color', type: 'color' },
+      { key: 'baseColor', label: 'Base Text Color', type: 'color' },
       { key: 'speed', label: 'Animation Speed', type: 'number', min: 0.5, max: 3, step: 0.25 },
     ],
   },
@@ -100,28 +99,31 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
   {
     id: 'formula_callout',
     title: 'Title & Formula Callout',
-    subtitle: 'Glowing highlight box around a key formula or theorem',
+    subtitle: 'Clean title and formula with optional highlight box or underline',
     badge: 'Callout',
     accentGradient: 'from-violet-500/20 to-purple-500/10 border-violet-500/40',
     defaultParams: {
       title: 'Pythagorean Theorem',
       formula: 'a^2 + b^2 = c^2',
       boxColor: '#a78bfa',
-      style: 'glow',
+      style: 'none',
     },
     fields: [
-      { key: 'title', label: 'Title Text', type: 'text' },
+      { key: 'title', label: 'Title Text (optional)', type: 'text', placeholder: 'Leave blank to center formula' },
       { key: 'formula', label: 'Formula (LaTeX)', type: 'text' },
-      { key: 'boxColor', label: 'Box Color', type: 'color' },
       {
         key: 'style',
         label: 'Highlight Style',
         type: 'select',
         options: [
-          { label: 'Glowing Box', value: 'glow' },
+          { label: 'None (No Highlight)', value: 'none' },
+          { label: 'Text Color / Pulse (No Box)', value: 'pulse' },
           { label: 'Underline', value: 'underline' },
+          { label: 'Simple Box', value: 'box' },
+          { label: 'Glowing Box', value: 'glow' },
         ],
       },
+      { key: 'boxColor', label: 'Highlight / Box Color', type: 'color' },
     ],
   },
   {
@@ -179,34 +181,112 @@ def add_optional_bg(scene, path="bgg.jpg", opacity=0.25):
         pass
 `;
 
+function normalizeEquationSteps(
+  params: Record<string, ManimParamValue>
+): EquationStep[] {
+  if (Array.isArray(params.steps) && params.steps.length > 0) {
+    return params.steps;
+  }
+  // Backward compatibility for legacy step1/step2/step3 params
+  const fallbackColor = safeColor(params.highlightColor, '#2dd4bf');
+  const legacy: EquationStep[] = [];
+  if (params.step1) {
+    legacy.push({ id: 'step_1', latex: String(params.step1), highlight: 'none', color: fallbackColor });
+  }
+  if (params.step2) {
+    legacy.push({ id: 'step_2', latex: String(params.step2), highlight: 'none', color: fallbackColor });
+  }
+  if (params.step3) {
+    legacy.push({ id: 'step_3', latex: String(params.step3), highlight: 'pulse', color: fallbackColor });
+  }
+  return legacy.length > 0
+    ? legacy
+    : [{ id: 'step_1', latex: 'x^2 + 2x = 8', highlight: 'none', color: fallbackColor }];
+}
+
 export function generateCodeFromPreset(
   presetId: string,
-  params: Record<string, string | number | boolean>
+  params: Record<string, ManimParamValue>
 ): string {
   if (presetId === 'equation_morph') {
-    const raw1 = String(params.step1 || 'x^2 + 2x = 8');
-    const raw2 = String(params.step2 || 'x^2 + 2x - 8 = 0');
-    const raw3 = String(params.step3 || '(x + 4)(x - 2) = 0');
-    const color = safeColor(params.highlightColor, '#2dd4bf');
+    const steps = normalizeEquationSteps(params);
+    const baseColor = safeColor(params.baseColor, '#ffffff');
+    const accentFallback = safeColor(params.accentColor ?? params.highlightColor, '#2dd4bf');
     const speed = Math.max(0.25, Number(params.speed) || 1);
     const rt = (1.0 / speed).toFixed(2);
+    const waitRt = (0.55 / speed).toFixed(2);
+
+    const declLines: string[] = [];
+    const animLines: string[] = [];
+
+    steps.forEach((step, idx) => {
+      const stepColor =
+        step.highlight !== 'none'
+          ? safeColor(step.color, accentFallback)
+          : baseColor;
+      const textColor =
+        step.highlight === 'color' || step.highlight === 'pulse'
+          ? stepColor
+          : baseColor;
+
+      declLines.push(
+        `        eq_${idx} = MathTex(${texArgs(step.latex || 'x')}, font_size=56, color="${textColor}").scale(SKALA_UNIVERSAL)`
+      );
+
+      if (idx === 0) {
+        animLines.push(`        self.play(Write(eq_0), run_time=${rt})`);
+      } else {
+        animLines.push(
+          `        self.play(TransformMatchingTex(eq_${idx - 1}, eq_${idx}), run_time=${rt})`
+        );
+      }
+
+      if (step.highlight === 'pulse') {
+        animLines.push(
+          `        self.play(Indicate(eq_${idx}, color="${stepColor}"), run_time=0.75)`
+        );
+      } else if (step.highlight === 'box') {
+        animLines.push(
+          `        box_${idx} = SurroundingRectangle(eq_${idx}, color="${stepColor}", buff=0.28, corner_radius=0.12, stroke_width=4)`
+        );
+        animLines.push(`        self.play(Create(box_${idx}), run_time=0.55)`);
+        if (idx < steps.length - 1) {
+          animLines.push(`        self.wait(${waitRt})`);
+          animLines.push(`        self.play(FadeOut(box_${idx}), run_time=0.25)`);
+        }
+      } else if (step.highlight === 'glow') {
+        animLines.push(
+          `        glow_outer_${idx} = SurroundingRectangle(eq_${idx}, color="${stepColor}", buff=0.34, corner_radius=0.16, stroke_width=10).set_stroke(opacity=0.28)`
+        );
+        animLines.push(
+          `        glow_inner_${idx} = SurroundingRectangle(eq_${idx}, color="${stepColor}", buff=0.28, corner_radius=0.12, stroke_width=4)`
+        );
+        animLines.push(
+          `        self.play(Create(glow_outer_${idx}), Create(glow_inner_${idx}), run_time=0.6)`
+        );
+        if (idx < steps.length - 1) {
+          animLines.push(`        self.wait(${waitRt})`);
+          animLines.push(
+            `        self.play(FadeOut(glow_outer_${idx}), FadeOut(glow_inner_${idx}), run_time=0.25)`
+          );
+        }
+      }
+
+      if (idx < steps.length - 1 && step.highlight !== 'box' && step.highlight !== 'glow') {
+        animLines.push(`        self.wait(${waitRt})`);
+      }
+    });
+
+    animLines.push('        self.wait(0.8)');
 
     return `${CREATOR_HEADER}
 
 class ManiMoraScene(Scene):
     def construct(self):
         add_optional_bg(self)
-        eq1 = MathTex(${texArgs(raw1)}, font_size=56, color=WHITE).scale(SKALA_UNIVERSAL)
-        eq2 = MathTex(${texArgs(raw2)}, font_size=56, color=WHITE).scale(SKALA_UNIVERSAL)
-        eq3 = MathTex(${texArgs(raw3)}, font_size=56, color="${color}").scale(SKALA_UNIVERSAL)
+${declLines.join('\n')}
 
-        self.play(Write(eq1), run_time=${rt})
-        self.wait(0.6)
-        self.play(TransformMatchingTex(eq1, eq2), run_time=${rt})
-        self.wait(0.6)
-        self.play(TransformMatchingTex(eq2, eq3), run_time=${rt})
-        self.play(Indicate(eq3, color="${color}"), run_time=0.8)
-        self.wait(0.8)
+${animLines.join('\n')}
 `;
   }
 
@@ -310,28 +390,66 @@ class ManiMoraScene(Scene):
   }
 
   if (presetId === 'formula_callout') {
-    const title = String(params.title || 'Pythagorean Theorem');
+    const title = String(params.title ?? '').trim();
     const formula = String(params.formula || 'a^2 + b^2 = c^2');
     const color = safeColor(params.boxColor, '#a78bfa');
-    const style = params.style === 'underline' ? 'underline' : 'glow';
+    const style = String(params.style || 'none');
+
+    const hasTitle = title.length > 0;
+    const formulaPos = hasTitle ? '.shift(DOWN * 0.25)' : '';
+    const formulaColor = style === 'pulse' ? color : '#ffffff';
+
+    const decls: string[] = [];
+    const plays: string[] = [];
+
+    if (hasTitle) {
+      decls.push(
+        `        title = Text(${pyLit(title)}, font_size=38, color=WHITE).scale(SKALA_UNIVERSAL).shift(UP * 1.25)`
+      );
+      decls.push(
+        `        formula = MathTex(${texArgs(formula)}, font_size=64, color="${formulaColor}").scale(SKALA_UNIVERSAL)${formulaPos}`
+      );
+      plays.push(
+        `        self.play(FadeIn(title, shift=DOWN * 0.2), Write(formula), run_time=1.1)`
+      );
+    } else {
+      decls.push(
+        `        formula = MathTex(${texArgs(formula)}, font_size=68, color="${formulaColor}").scale(SKALA_UNIVERSAL)`
+      );
+      plays.push(`        self.play(Write(formula), run_time=1.0)`);
+    }
+
+    if (style === 'pulse') {
+      plays.push(`        self.play(Indicate(formula, color="${color}"), run_time=0.8)`);
+    } else if (style === 'underline') {
+      decls.push(`        accent = Underline(formula, color="${color}", stroke_width=6)`);
+      plays.push(`        self.play(Create(accent), run_time=0.7)`);
+    } else if (style === 'box') {
+      decls.push(
+        `        accent = SurroundingRectangle(formula, color="${color}", buff=0.32, corner_radius=0.14, stroke_width=4)`
+      );
+      plays.push(`        self.play(Create(accent), run_time=0.7)`);
+    } else if (style === 'glow') {
+      decls.push(
+        `        glow = SurroundingRectangle(formula, color="${color}", buff=0.38, corner_radius=0.18, stroke_width=10).set_stroke(opacity=0.28)`
+      );
+      decls.push(
+        `        accent = SurroundingRectangle(formula, color="${color}", buff=0.32, corner_radius=0.14, stroke_width=4)`
+      );
+      plays.push(`        self.play(Create(glow), Create(accent), run_time=0.75)`);
+      plays.push(`        self.play(Indicate(formula, color="${color}"), run_time=0.7)`);
+    }
+
+    plays.push('        self.wait(1.0)');
 
     return `${CREATOR_HEADER}
 
 class ManiMoraScene(Scene):
     def construct(self):
         add_optional_bg(self)
-        title = Text(${pyLit(title)}, font_size=38, color=WHITE).scale(SKALA_UNIVERSAL).shift(UP * 1.3)
-        formula = MathTex(${texArgs(formula)}, font_size=64, color=WHITE).scale(SKALA_UNIVERSAL).shift(DOWN * 0.2)
-        ${
-          style === 'underline'
-            ? `accent = Underline(formula, color="${color}", stroke_width=6)`
-            : `accent = SurroundingRectangle(formula, color="${color}", buff=0.35, corner_radius=0.15, stroke_width=5)`
-        }
+${decls.join('\n')}
 
-        self.play(FadeIn(title, shift=DOWN * 0.2), Write(formula), run_time=1.1)
-        self.play(Create(accent), run_time=0.8)
-        self.play(Indicate(formula, color="${color}"), run_time=0.8)
-        self.wait(1.0)
+${plays.join('\n')}
 `;
   }
 

@@ -8,6 +8,7 @@ import type {
   ManimClipConfig,
   MediaAsset,
   ProjectData,
+  TextOverlayConfig,
   TimelineClip,
   TimelineTransition,
   TrackKind,
@@ -151,6 +152,10 @@ interface ProjectStoreState {
     recordHistory?: boolean
   ) => void;
   updateClipAudio: (clipId: string, patch: Partial<AudioState>) => void;
+  updateClipTextOverlay: (
+    clipId: string,
+    patch: Partial<TextOverlayConfig>
+  ) => void;
 }
 
 function isClipCompatibleWithTrack(clipKind: ClipKind, trackKind: TrackKind): boolean {
@@ -454,6 +459,13 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
             text,
             fontSize: 56,
             color: '#ffffff',
+            fontFamily: 'sans-serif',
+            fontWeight: 'bold',
+            textAlign: 'center',
+            bgEnabled: false,
+            bgColor: '#000000',
+            bgOpacity: 0.65,
+            outlineEnabled: true,
           },
         };
 
@@ -505,7 +517,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
           manim: {
             mode: preset.id === 'ai_magic' ? 'ai' : 'preset',
             presetId: preset.id,
-            params: { ...preset.defaultParams },
+            params: structuredClone(preset.defaultParams),
             code,
             prompt:
               preset.id === 'ai_magic'
@@ -1325,6 +1337,38 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
             [clipId]: {
               ...clip,
               audio: { ...clip.audio, ...patch },
+            },
+          },
+        };
+      })
+    ),
+
+  updateClipTextOverlay: (clipId, patch) =>
+    set((s) =>
+      withHistory(s, (proj) => {
+        const clip = proj.clips[clipId];
+        if (!clip) return proj;
+        const current = clip.textOverlay ?? {
+          text: clip.name,
+          fontSize: 56,
+          color: '#ffffff',
+          fontFamily: 'sans-serif',
+          fontWeight: 'bold' as const,
+          textAlign: 'center' as const,
+          bgEnabled: false,
+          bgColor: '#000000',
+          bgOpacity: 0.65,
+          outlineEnabled: true,
+        };
+        const nextText = patch.text ?? current.text;
+        return {
+          ...proj,
+          clips: {
+            ...proj.clips,
+            [clipId]: {
+              ...clip,
+              name: nextText.split('\n')[0]?.slice(0, 32) || 'Text',
+              textOverlay: { ...current, ...patch },
             },
           },
         };

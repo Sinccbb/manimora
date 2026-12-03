@@ -51,12 +51,18 @@ export const PreviewMonitorPanel: React.FC = () => {
   const selectClip = useProjectStore((s) => s.selectClip);
   const pushHistory = useProjectStore((s) => s.pushHistory);
   const updateClipTransform = useProjectStore((s) => s.updateClipTransform);
+  const updateClipTextOverlay = useProjectStore((s) => s.updateClipTextOverlay);
   const addManimClipFromPreset = useProjectStore((s) => s.addManimClipFromPreset);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
+  const textElRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [activeGuides, setActiveGuides] = useState<SnapGuide[]>([]);
+  const [editingTextClipId, setEditingTextClipId] = useState<string | null>(null);
+  const [measuredTextBounds, setMeasuredTextBounds] = useState<
+    Record<string, ContentBounds>
+  >({});
 
   // Playback loop
   useEffect(() => {
@@ -360,6 +366,29 @@ export const PreviewMonitorPanel: React.FC = () => {
   const hasAnyClips = Object.keys(project.clips).length > 0;
   const aspectRatio = project.settings.width / project.settings.height;
 
+  // Measure rendered text elements so the tight selection box fits text dynamically
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const sw = stage.clientWidth || 1;
+    const sh = stage.clientHeight || 1;
+    const next: Record<string, ContentBounds> = {};
+    for (const clip of activeVisualClips) {
+      if (clip.kind !== 'text') continue;
+      const el = textElRefs.current[clip.id];
+      if (!el) continue;
+      const w = Math.min(1, Math.max(0.08, (el.offsetWidth + 16) / sw));
+      const h = Math.min(1, Math.max(0.06, (el.offsetHeight + 12) / sh));
+      next[clip.id] = {
+        x: Math.max(0, 0.5 - w / 2),
+        y: Math.max(0, 0.5 - h / 2),
+        width: w,
+        height: h,
+      };
+    }
+    setMeasuredTextBounds(next);
+  }, [activeVisualClips, project.settings.width, project.settings.height]);
+
   return (
     <section className="h-full bg-zinc-950 flex flex-col min-w-0 select-none">
       <div className="h-8 px-3 border-b border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400 shrink-0">
@@ -515,7 +544,10 @@ export const PreviewMonitorPanel: React.FC = () => {
                     trBlur > 0.2 ? `blur(${trBlur.toFixed(1)}px)` : undefined,
                 };
 
-                const bounds = getClipTightBounds(clip);
+                const bounds =
+                  clip.kind === 'text' && measuredTextBounds[clip.id]
+                    ? measuredTextBounds[clip.id]
+                    : getClipTightBounds(clip);
 
                 return (
                   <div
@@ -566,24 +598,75 @@ export const PreviewMonitorPanel: React.FC = () => {
                           </span>
                         </div>
                       )
-                    ) : clip.kind === 'text' ? (
-                      <div
-                        style={{
-                          fontSize: `${Math.max(
-                            16,
-                            (clip.textOverlay?.fontSize ?? 48) * 0.5
-                          )}px`,
-                          color: clip.textOverlay?.color ?? '#ffffff',
-                        }}
-                        className="font-semibold drop-shadow pointer-events-none"
-                      >
-                        {clip.textOverlay?.text ?? clip.name}
-                      </div>
-                    ) : null}
+                    ) : clip.kind === 'text' ? (() => {
+                      const tx = clip.textOverlay;
+                      const hex = tx?.bgColor || '#000000';
+                      const r = parseInt(hex.slice(1, 3), 16) || 0;
+                      const g = parseInt(hex.slice(3, 5), 16) || 0;
+                      const b = parseInt(hex.slice(5, 7), 16) || 0;
+                      const bgRgba = tx?.bgEnabled
+                        ? `rgba(${r}, ${g}, ${b}, ${tx.bgOpacity ?? 0.65})`
+                        : 'transparent';
+
+                      return editingTextClipId === clip.id ? (
+                        <textarea
+                          autoFocus
+                          value={tx?.text ?? clip.name}
+                          onChange={(e) =>
+                            updateClipTextOverlay(clip.id, { text: e.target.value })
+                          }
+                          onBlur={() => setEditingTextClipId(null)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) {
+                              e.preventDefault();
+                              setEditingTextClipId(null);
+                            }
+                          }}
+                          style={{
+                            fontSize: `${Math.max(14, (tx?.fontSize ?? 56) * 0.45)}px`,
+                            color: tx?.color ?? '#ffffff',
+                            fontFamily: tx?.fontFamily ?? 'sans-serif',
+                            fontWeight: tx?.fontWeight ?? 'bold',
+                            textAlign: tx?.textAlign ?? 'center',
+                            backgroundColor: bgRgba,
+                          }}
+                          className="pointer-events-auto bg-zinc-950/70 border border-cyan-400 rounded px-3 py-1.5 outline-none resize-none min-w-[140px]"
+                        />
+                      ) : (
+                        <div
+                          ref={(el) => {
+                            textElRefs.current[clip.id] = el;
+                          }}
+                          style={{
+                            fontSize: `${Math.max(14, (tx?.fontSize ?? 56) * 0.45)}px`,
+                            color: tx?.color ?? '#ffffff',
+                            fontFamily: tx?.fontFamily ?? 'sans-serif',
+                            fontWeight: tx?.fontWeight ?? 'bold',
+                            textAlign: tx?.textAlign ?? 'center',
+                            backgroundColor: bgRgba,
+                            textShadow:
+                              tx?.outlineEnabled ?? true
+                                ? '0 2px 6px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.9)'
+                                : undefined,
+                            whiteSpace: 'pre-wrap',
+                          }}
+                          className="px-3 py-1.5 rounded-lg pointer-events-none leading-tight max-w-[90%]"
+                        >
+                          {tx?.text ?? clip.name}
+                        </div>
+                      );
+                    })() : null}
 
                     {/* Tight Content-Fitted Hitbox & Filmora Dashed Selection Box */}
+                    {editingTextClipId !== clip.id && (
                     <div
                       onMouseDown={(e) => startCanvasDrag(e, clip)}
+                      onDoubleClick={(e) => {
+                        if (clip.kind === 'text') {
+                          e.stopPropagation();
+                          setEditingTextClipId(clip.id);
+                        }
+                      }}
                       style={{
                         left: `${bounds.x * 100}%`,
                         top: `${bounds.y * 100}%`,
@@ -644,6 +727,7 @@ export const PreviewMonitorPanel: React.FC = () => {
                         </>
                       )}
                     </div>
+                    )}
                   </div>
                 );
               })

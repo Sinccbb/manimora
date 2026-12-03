@@ -1,19 +1,30 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeftRight,
+  ArrowUp,
   Code2,
   Diamond,
   Loader2,
   Play,
+  Plus,
   Sliders,
   Sparkles,
   Trash2,
+  Type,
   Volume2,
   Wand2,
+  X,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
-import type { AnimatableProperty, EasingType } from '../../types/project';
+import type {
+  AnimatableProperty,
+  EasingType,
+  EquationHighlightMode,
+  EquationStep,
+  ManimParamValue,
+} from '../../types/project';
 import {
   fixManimCodeWithAI,
   generateManimFromPrompt,
@@ -28,7 +39,7 @@ import {
   triggerManimRenderNow,
 } from '../../utils/manimRenderTrigger';
 
-type InspectorTab = 'easy' | 'code' | 'transform' | 'audio';
+type InspectorTab = 'easy' | 'code' | 'text' | 'transform' | 'audio';
 
 export const InspectorPanel: React.FC = () => {
   const [activeTab, setActiveTab] = useState<InspectorTab>('easy');
@@ -56,6 +67,7 @@ export const InspectorPanel: React.FC = () => {
 
   const updateClipTransform = useProjectStore((s) => s.updateClipTransform);
   const updateClipAudio = useProjectStore((s) => s.updateClipAudio);
+  const updateClipTextOverlay = useProjectStore((s) => s.updateClipTextOverlay);
   const updateManimConfig = useProjectStore((s) => s.updateManimConfig);
   const toggleKeyframe = useProjectStore((s) => s.toggleKeyframe);
   const updateTransition = useProjectStore((s) => s.updateTransition);
@@ -66,8 +78,10 @@ export const InspectorPanel: React.FC = () => {
     if (!clip) return;
     if (clip.kind === 'manim') {
       setActiveTab((prev) =>
-        prev === 'transform' || prev === 'audio' ? 'easy' : prev
+        prev === 'transform' || prev === 'audio' || prev === 'text' ? 'easy' : prev
       );
+    } else if (clip.kind === 'text') {
+      setActiveTab('text');
     } else if (clip.kind === 'audio') {
       setActiveTab('audio');
     } else {
@@ -222,7 +236,7 @@ export const InspectorPanel: React.FC = () => {
 
   const handleEasyFieldChange = (
     key: string,
-    value: string | number | boolean
+    value: ManimParamValue
   ) => {
     if (!clip.manim) return;
     const nextParams = { ...(clip.manim.params ?? {}), [key]: value };
@@ -360,6 +374,19 @@ export const InspectorPanel: React.FC = () => {
             </button>
           </>
         )}
+        {clip.kind === 'text' && (
+          <button
+            onClick={() => setActiveTab('text')}
+            className={`px-2 py-1.5 text-xs rounded-t flex items-center gap-1 shrink-0 ${
+              activeTab === 'text'
+                ? 'bg-zinc-950 text-teal-400 border-t border-x border-zinc-800'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Type className="w-3.5 h-3.5" />
+            Text
+          </button>
+        )}
         <button
           onClick={() => setActiveTab('transform')}
           className={`px-2 py-1.5 text-xs rounded-t flex items-center gap-1 shrink-0 ${
@@ -407,8 +434,157 @@ export const InspectorPanel: React.FC = () => {
         {/* EASY FORM TAB */}
         {activeTab === 'easy' && clip.kind === 'manim' && clip.manim && (
           <div className="space-y-3 text-xs">
+            {/* Dynamic Equation Steps Editor for Step-by-Step Equation Morph */}
+            {clip.manim.presetId === 'equation_morph' && (() => {
+              const rawSteps = clip.manim?.params?.steps;
+              const steps: EquationStep[] = Array.isArray(rawSteps) && rawSteps.length > 0
+                ? rawSteps
+                : [{ id: 'step_1', latex: String(clip.manim?.params?.step1 || 'x^2 + 2x = 8'), highlight: 'none', color: '#2dd4bf' }];
+
+              const commitSteps = (nextSteps: EquationStep[]) => {
+                handleEasyFieldChange('steps', nextSteps);
+              };
+
+              return (
+                <div className="space-y-2 pb-2 border-b border-zinc-800">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-zinc-300">
+                      Equations ({steps.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        commitSteps([
+                          ...steps,
+                          {
+                            id: `step_${Date.now().toString(36)}`,
+                            latex: steps[steps.length - 1]?.latex || 'x = 2',
+                            highlight: 'none',
+                            color: '#2dd4bf',
+                          },
+                        ])
+                      }
+                      className="px-2 py-1 rounded bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/40 text-teal-300 text-[11px] font-medium flex items-center gap-1"
+                    >
+                      <Plus className="w-3 h-3" />
+                      Add Equation
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    {steps.map((st, idx) => (
+                      <div
+                        key={st.id}
+                        className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-mono text-zinc-400">
+                            Step {idx + 1}
+                          </span>
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => {
+                                const copy = [...steps];
+                                [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                                commitSteps(copy);
+                              }}
+                              title="Move Up"
+                              className="p-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-25"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === steps.length - 1}
+                              onClick={() => {
+                                const copy = [...steps];
+                                [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
+                                commitSteps(copy);
+                              }}
+                              title="Move Down"
+                              className="p-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-25"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={steps.length <= 1}
+                              onClick={() =>
+                                commitSteps(steps.filter((_, i) => i !== idx))
+                              }
+                              title="Remove Equation"
+                              className="p-0.5 text-zinc-400 hover:text-rose-400 disabled:opacity-25"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={st.latex}
+                          placeholder="e.g. x^2 + 2x = 8"
+                          onChange={(e) => {
+                            const copy = [...steps];
+                            copy[idx] = { ...st, latex: e.target.value };
+                            commitSteps(copy);
+                          }}
+                          className="w-full bg-zinc-950 border border-zinc-800 focus:border-teal-500 outline-none rounded px-2 py-1 text-xs font-mono text-zinc-100"
+                        />
+
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={st.highlight}
+                            onChange={(e) => {
+                              const copy = [...steps];
+                              copy[idx] = {
+                                ...st,
+                                highlight: e.target.value as EquationHighlightMode,
+                              };
+                              commitSteps(copy);
+                            }}
+                            className="flex-1 bg-zinc-950 border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-300"
+                          >
+                            <option value="none">Highlight: None</option>
+                            <option value="color">Text Color Only</option>
+                            <option value="pulse">Color + Pulse (No Box)</option>
+                            <option value="box">Box Only</option>
+                            <option value="glow">Glowing Box</option>
+                          </select>
+
+                          {st.highlight !== 'none' && (
+                            <input
+                              type="color"
+                              value={st.color || '#2dd4bf'}
+                              title="Step Highlight Color"
+                              onChange={(e) => {
+                                const copy = [...steps];
+                                copy[idx] = { ...st, color: e.target.value };
+                                commitSteps(copy);
+                              }}
+                              className="w-7 h-6 bg-transparent border border-zinc-700 rounded cursor-pointer shrink-0"
+                            />
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
             {presetDef ? (
               presetDef.fields.map((field) => {
+                if (
+                  clip.manim?.presetId === 'formula_callout' &&
+                  field.key === 'boxColor' &&
+                  String(clip.manim?.params?.style ?? 'none') === 'none'
+                ) {
+                  return null;
+                }
+
                 const val =
                   clip.manim?.params?.[field.key] ??
                   presetDef.defaultParams[field.key] ??
@@ -645,6 +821,190 @@ export const InspectorPanel: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* TEXT TAB */}
+        {activeTab === 'text' && clip.kind === 'text' && (() => {
+          const tx = clip.textOverlay ?? {
+            text: clip.name,
+            fontSize: 56,
+            color: '#ffffff',
+            fontFamily: 'sans-serif',
+            fontWeight: 'bold' as const,
+            textAlign: 'center' as const,
+            bgEnabled: false,
+            bgColor: '#000000',
+            bgOpacity: 0.65,
+            outlineEnabled: true,
+          };
+
+          return (
+            <div className="space-y-3 text-xs">
+              <label className="block space-y-1">
+                <span className="text-zinc-400">Text Content</span>
+                <textarea
+                  rows={3}
+                  value={tx.text}
+                  onChange={(e) =>
+                    updateClipTextOverlay(selectedClipId, { text: e.target.value })
+                  }
+                  placeholder="Type your title or caption..."
+                  className="w-full bg-zinc-900 border border-zinc-800 focus:border-teal-500 outline-none rounded p-2 text-zinc-100 resize-y"
+                />
+              </label>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="text-zinc-400">Font Family</span>
+                  <select
+                    value={tx.fontFamily || 'sans-serif'}
+                    onChange={(e) =>
+                      updateClipTextOverlay(selectedClipId, {
+                        fontFamily: e.target.value,
+                      })
+                    }
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1.5 text-zinc-200"
+                  >
+                    <option value="sans-serif">Sans-Serif</option>
+                    <option value="serif">Serif</option>
+                    <option value="monospace">Monospace</option>
+                    <option value="Arial, sans-serif">Arial</option>
+                    <option value="Georgia, serif">Georgia</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-zinc-400">Font Size</span>
+                  <input
+                    type="number"
+                    min={12}
+                    max={220}
+                    value={tx.fontSize}
+                    onChange={(e) =>
+                      updateClipTextOverlay(selectedClipId, {
+                        fontSize: Math.max(12, Number(e.target.value) || 48),
+                      })
+                    }
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1.5 text-zinc-200"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="text-zinc-400">Weight</span>
+                  <select
+                    value={tx.fontWeight || 'bold'}
+                    onChange={(e) =>
+                      updateClipTextOverlay(selectedClipId, {
+                        fontWeight: e.target.value as 'normal' | 'bold',
+                      })
+                    }
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1.5 text-zinc-200"
+                  >
+                    <option value="normal">Normal</option>
+                    <option value="bold">Bold</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-zinc-400">Alignment</span>
+                  <select
+                    value={tx.textAlign || 'center'}
+                    onChange={(e) =>
+                      updateClipTextOverlay(selectedClipId, {
+                        textAlign: e.target.value as 'left' | 'center' | 'right',
+                      })
+                    }
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1.5 text-zinc-200"
+                  >
+                    <option value="left">Left</option>
+                    <option value="center">Center</option>
+                    <option value="right">Right</option>
+                  </select>
+                </label>
+              </div>
+
+              <label className="flex items-center justify-between gap-2">
+                <span className="text-zinc-400">Text Color</span>
+                <input
+                  type="color"
+                  value={tx.color || '#ffffff'}
+                  onChange={(e) =>
+                    updateClipTextOverlay(selectedClipId, { color: e.target.value })
+                  }
+                  className="w-10 h-7 bg-transparent border border-zinc-700 rounded cursor-pointer"
+                />
+              </label>
+
+              <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(tx.outlineEnabled ?? true)}
+                  onChange={(e) =>
+                    updateClipTextOverlay(selectedClipId, {
+                      outlineEnabled: e.target.checked,
+                    })
+                  }
+                  className="accent-teal-500"
+                />
+                Text Outline / Shadow
+              </label>
+
+              <div className="pt-1 border-t border-zinc-800 space-y-2">
+                <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(tx.bgEnabled)}
+                    onChange={(e) =>
+                      updateClipTextOverlay(selectedClipId, {
+                        bgEnabled: e.target.checked,
+                      })
+                    }
+                    className="accent-teal-500"
+                  />
+                  Background Pill / Box
+                </label>
+
+                {tx.bgEnabled && (
+                  <div className="space-y-2 pl-2 border-l border-zinc-800">
+                    <label className="flex items-center justify-between gap-2">
+                      <span className="text-zinc-400">Box Color</span>
+                      <input
+                        type="color"
+                        value={tx.bgColor || '#000000'}
+                        onChange={(e) =>
+                          updateClipTextOverlay(selectedClipId, {
+                            bgColor: e.target.value,
+                          })
+                        }
+                        className="w-10 h-7 bg-transparent border border-zinc-700 rounded cursor-pointer"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <div className="flex justify-between text-zinc-400">
+                        <span>Box Opacity</span>
+                        <span>{Math.round((tx.bgOpacity ?? 0.65) * 100)}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.1}
+                        max={1}
+                        step={0.05}
+                        value={tx.bgOpacity ?? 0.65}
+                        onChange={(e) =>
+                          updateClipTextOverlay(selectedClipId, {
+                            bgOpacity: Number(e.target.value),
+                          })
+                        }
+                        className="w-full accent-teal-500"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* TRANSFORM TAB */}
         {activeTab === 'transform' && (
