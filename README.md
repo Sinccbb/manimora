@@ -44,6 +44,14 @@ Jadi ManiMora ini jembatan di tengahnya. Klip Manim diperlakukan sebagai klip bi
 
 ## Persiapan & Cara Menjalankan
 
+### Cara Cepat (Windows, 1 Klik)
+
+Kalau baru clone repo di Windows, cukup klik ganda **`setup-manimora.bat`** di folder utama project. Script ini otomatis mengecek dan memasang Node.js, Python, FFmpeg, MiKTeX (LaTeX), Manim Community, dependensi `npm`, serta membuat shortcut **`ManiMora.lnk`** berikon aplikasi.
+
+Setelah selesai, buka aplikasi tanpa jendela terminal dengan klik ganda **`ManiMora.lnk`** (atau **`run.bat`**).
+
+### Cara Manual (Dev Mode)
+
 Pastikan tool berikut sudah terpasang dan ada di `PATH`:
 1. **Node.js** (v20+ disarankan)
 2. **Python** (3.10+) + **Manim Community Edition** (`pip install manim`)

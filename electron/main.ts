@@ -37,13 +37,15 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow: BrowserWindow | null = null;
 
 function createWindow() {
+  const iconPath = path.join(__dirname, '../build/icon.ico');
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
     minWidth: 1100,
     minHeight: 720,
     backgroundColor: '#09090b',
-    title: 'ManiMora — Hybrid NLE + Manim Studio',
+    title: 'Manimora by Sinccbb (Limath)',
+    icon: iconPath,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -51,7 +53,10 @@ function createWindow() {
     },
   });
 
-  if (process.env.VITE_DEV_SERVER_URL || !app.isPackaged) {
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    (process.env.VITE_DEV_SERVER_URL || !app.isPackaged)
+  ) {
     const devUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
     mainWindow.loadURL(devUrl).catch(() => {
       mainWindow?.loadFile(path.join(__dirname, '../dist/index.html'));

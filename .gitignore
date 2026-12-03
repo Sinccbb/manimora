@@ -28,5 +28,6 @@ manimora-cache/
 Thumbs.db
 desktop.ini
 *.log
+*.lnk
 .vscode/
 .idea/

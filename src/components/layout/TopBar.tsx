@@ -7,7 +7,6 @@ import {
   LayoutPanelLeft,
   Redo2,
   Save,
-  Sparkles,
   Undo2,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
@@ -78,11 +77,13 @@ export const TopBar: React.FC = () => {
       <header className="h-11 bg-zinc-900 border-b border-zinc-800 px-3 flex items-center justify-between select-none shrink-0 gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
-            <div className="w-6 h-6 rounded-md bg-gradient-to-br from-teal-400 to-cyan-600 flex items-center justify-center shadow-sm">
-              <Sparkles className="w-3.5 h-3.5 text-zinc-950" />
-            </div>
+            <img
+              src="./icon.png"
+              alt="Manimora"
+              className="w-6 h-6 rounded-md shadow-sm object-contain"
+            />
             <span className="font-semibold text-sm tracking-tight text-zinc-100">
-              ManiMora
+              Manimora
             </span>
           </div>
 
