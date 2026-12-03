@@ -30,7 +30,7 @@ Pastikan tool berikut sudah terpasang dan ada di `PATH`:
 Jalankan secara lokal:
 
 ```bash
-git clone [<url-repo-kamu>](https://github.com/Sinccbb/manimora.git)
+git clone https://github.com/Sinccbb/manimora.git
 cd "Manim Project"
 npm install
 cp .env.example .env   # opsional: isi GEMINI_API_KEY kalau mau pakai AI online
