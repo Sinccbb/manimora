@@ -1,13 +1,13 @@
 # ManiMora
 
-Hybrid video editor (ala Filmora) yang digabung langsung sama **Manim Community Edition** — biar bikin video matematika tidak harus berakhir dengan nulis 200 baris Python cuma buat geser satu persamaan 2 senti ke kiri.
+Hybrid video editor (ala Filmora) yang digabung langsung sama **Manim Community Edition** , biar bikin video matematika tidak harus berakhir dengan nulis 200 baris Python cuma buat geser satu persamaan 2 senti ke kiri.
 
 <details open>
 <summary><b>INDONESIAN VERSION</b></summary>
 
 ## Kenapa ManiMora Dibuat?
 
-Sebenernya idenya simpel: kalau kita bikin konten matematika (buat TikTok, Reels, YouTube Shorts, atau video materi kuliah), pakai video editor biasa itu enak buat potong-potong klip, atur audio, sama geser posisi di layar — tapi susah banget kalau mau bikin animasi rumus atau grafik yang mulus. Sebaliknya, Manim hasilnya cakep banget, cuma ya… nulis kodenya dari nol buat setiap transisi dan *timing* itu kadang bikin capek duluan sebelum videonya jadi.
+Sebenernya idenya simpel: kalau kita bikin konten matematika (buat TikTok, Reels, YouTube Shorts, atau video materi kuliah), pakai video editor biasa itu enak buat potong-potong klip, atur audio, sama geser posisi di layar , tapi susah banget kalau mau bikin animasi rumus atau grafik yang mulus. Sebaliknya, Manim hasilnya cakep banget, cuma ya… nulis kodenya dari nol buat setiap transisi dan *timing* itu kadang bikin capek duluan sebelum videonya jadi.
 
 Jadi ManiMora ini jembatan di tengahnya. Klip Manim diperlakukan sebagai klip biasa di timeline multi-track (dengan *background* transparan), bisa di-*drag*, di-*split*, dikasih *keyframe*, atau ditumpuk di atas video rekaman layar. Kalau lagi malas ngoding, pakai **Easy Form** atau **Gemini AI**; kalau lagi niat *ngulik*, edit langsung kode Python-nya dan lihat hasilnya *auto-render* di Preview Monitor.
 
@@ -15,7 +15,7 @@ Jadi ManiMora ini jembatan di tengahnya. Klip Manim diperlakukan sebagai klip bi
 
 - **Easy Form (Tanpa Ngoding):** Pilih template (*Step-by-Step Equation Morph*, *Function & Curve Plotter*, *Bar / Pie Chart*, *Formula Callout*), isi kotak inputnya, dan kode Manim otomatis ter-generate serta langsung dirender ke preview.
 - **Two-Way Live Code Sync:** Edit kode Python di tab **Code** dan setelah jeda 1,2 detik tanpa mengetik, ManiMora otomatis me-render ulang preview-nya (pakai cache SHA-256 supaya bagian yang sama tidak perlu dirender ulang). Kalau ada *typo* di Python atau LaTeX, ada pesan error yang lebih manusiawi + tombol **Fix with AI**.
-- **Layout Adaptif Vertikal (3:4 & 9:16):** Saat memilih rasio vertikal (`3:4 Edu 1440×1920`, `3:4 1080×1440`, atau `9:16 TikTok`), Preview Monitor otomatis pindah ke kolom kanan penuh dari atas ke bawah — mirip mode *vertical docking* di Filmora.
+- **Layout Adaptif Vertikal (3:4 & 9:16):** Saat memilih rasio vertikal (`3:4 Edu 1440×1920`, `3:4 1080×1440`, atau `9:16 TikTok`), Preview Monitor otomatis pindah ke kolom kanan penuh dari atas ke bawah , mirip mode *vertical docking* di Filmora.
 - **Drag-and-Drop Transitions + Math Morphing:** Tarik transisi standar (`Fade`, `Dissolve`, `Blur Dissolve`, `Zoom`, `Slide`, `Flash`) atau **Math Morph** (`TransformMatchingTex`, `ReplacementTransform`, `Write / Unwrite`) langsung ke ujung klip atau ke sambungan di antara dua klip. Token LaTeX dipecah otomatis supaya pangkat (`x^2`) dan indeks (`a_n`) tetap utuh tanpa `key_map`.
 - **Bounding Box Rapat & Magnetic Snapping:** Seleksi klip Manim menempel rapat di sekitar konten yang terlihat (bukan satu kanvas penuh), lengkap dengan *handle* ukuran/rotasi dan garis bantu magnetik di tengah atau tepi layar.
 - **AI Prompt-to-Manim (Google Gemini):** Pakai Google Gemini Interactions API (default `gemini-4-hydrogen`), dengan *fallback* generator lokal kalau kamu belum memasukkan API key.
@@ -45,7 +45,7 @@ Pastikan tool berikut sudah terpasang dan ada di `PATH`:
 1. **Node.js** (v20+ disarankan)
 2. **Python** (3.10+) + **Manim Community Edition** (`pip install manim`)
 3. **FFmpeg** & **FFprobe**
-4. **LaTeX** (MiKTeX / TeX Live — dibutuhkan Manim untuk `MathTex`)
+4. **LaTeX** (MiKTeX / TeX Live , dibutuhkan Manim untuk `MathTex`)
 
 Jalankan secara lokal:
 
@@ -70,7 +70,7 @@ npm run dev
 
 ## Why ManiMora Exists
 
-If you make math videos (for TikTok, Reels, YouTube Shorts, or lectures), traditional video editors are great for cutting clips, mixing audio, and dragging things around on screen — right up until you need animated equations or function plots. On the flip side, Manim produces gorgeous math animations, but writing 200 lines of Python just to nudge an equation two centimeters to the left gets exhausting fast.
+If you make math videos (for TikTok, Reels, YouTube Shorts, or lectures), traditional video editors are great for cutting clips, mixing audio, and dragging things around on screen , right up until you need animated equations or function plots. On the flip side, Manim produces gorgeous math animations, but writing 200 lines of Python just to nudge an equation two centimeters to the left gets exhausting fast.
 
 ManiMora sits in the middle. Manim scenes are first-class transparent clips on a multi-track timeline: you can drag, split, trim, keyframe, and layer them over screen recordings. When you just want to get a video done, use the **Easy Form** or **Gemini AI**; when you want full control, tweak the Python code and watch the Preview Monitor auto-render it.
 
@@ -108,7 +108,7 @@ Make sure these are installed and available on your `PATH`:
 1. **Node.js** (v20+ recommended)
 2. **Python** (3.10+) + **Manim Community Edition** (`pip install manim`)
 3. **FFmpeg** & **FFprobe**
-4. **LaTeX** (MiKTeX / TeX Live — required by Manim for `MathTex`)
+4. **LaTeX** (MiKTeX / TeX Live , required by Manim for `MathTex`)
 
 Run locally:
 
