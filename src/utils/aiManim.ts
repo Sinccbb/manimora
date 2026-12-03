@@ -13,8 +13,8 @@ export function loadAIConfig(): AIConfig {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<AIConfig>;
       return {
-        apiKey: parsed.apiKey ?? '',
-        model: parsed.model || 'gemini-4-hydrogen',
+        apiKey: (parsed.apiKey ?? '').trim(),
+        model: (parsed.model || 'gemini-4-hydrogen').trim(),
       };
     }
   } catch {
@@ -28,7 +28,11 @@ export function loadAIConfig(): AIConfig {
 
 export function saveAIConfig(cfg: AIConfig): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+    const clean: AIConfig = {
+      apiKey: cfg.apiKey.trim(),
+      model: (cfg.model || 'gemini-4-hydrogen').trim(),
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
   } catch {
     // ignore
   }
@@ -36,6 +40,33 @@ export function saveAIConfig(cfg: AIConfig): void {
 
 function offlinePromptToManim(prompt: string): string {
   const p = prompt.toLowerCase();
+
+  if (p.includes('euler') || p.includes('1/n') || p.includes('limit')) {
+    return `from manim import *
+
+SKALA_UNIVERSAL = 1.2
+
+def safe_fit(mob):
+    mob.scale(SKALA_UNIVERSAL)
+    if mob.width > config.frame_width * 0.85:
+        mob.scale_to_fit_width(config.frame_width * 0.85)
+    return mob
+
+class ManiMoraScene(Scene):
+    def construct(self):
+        title = safe_fit(Text("Euler's Number (e)", font_size=34, color=TEAL)).to_edge(UP)
+        eq1 = safe_fit(MathTex(r"\\lim_{n \\to \\infty}", r"\\left(", r"1", r"+", r"\\frac{1}{n}", r"\\right)^n", font_size=48))
+        eq2 = safe_fit(MathTex(r"\\left(", r"1", r"+", r"\\frac{1}{1000}", r"\\right)^{1000}", r"\\approx", r"2.7169", font_size=44))
+        eq3 = safe_fit(MathTex(r"e", r"\\approx", r"2.71828...", font_size=56, color=YELLOW))
+
+        self.play(Write(title), Write(eq1), run_time=1.0)
+        self.wait(0.8)
+        self.play(TransformMatchingTex(eq1, eq2), run_time=1.0)
+        self.wait(0.8)
+        self.play(TransformMatchingTex(eq2, eq3), run_time=1.0)
+        self.wait(1.0)
+`;
+  }
 
   if (p.includes('solve') || p.includes('step') || p.includes('=')) {
     const eqMatch = prompt.match(
@@ -49,21 +80,25 @@ function offlinePromptToManim(prompt: string): string {
 
 SKALA_UNIVERSAL = 1.2
 
+def safe_fit(mob):
+    mob.scale(SKALA_UNIVERSAL)
+    if mob.width > config.frame_width * 0.85:
+        mob.scale_to_fit_width(config.frame_width * 0.85)
+    return mob
+
 class ManiMoraScene(Scene):
     def construct(self):
-        title = Text("Step-by-Step Solution", font_size=34, color=TEAL).to_edge(UP)
-        eq1 = MathTex(${tokens1}, font_size=56).scale(SKALA_UNIVERSAL)
-        eq2 = MathTex("x^2", "+", "2", "x", "-", "8", "=", "0", font_size=56).scale(SKALA_UNIVERSAL)
-        eq3 = MathTex("(", "x", "+", "4", ")", "(", "x", "-", "2", ")", "=", "0", font_size=56, color=YELLOW).scale(SKALA_UNIVERSAL)
-        ans = MathTex("x", "=", "-4", r"\\quad \\text{or} \\quad", "x", "=", "2", font_size=52, color=GREEN).scale(SKALA_UNIVERSAL).shift(DOWN * 1.4)
+        title = safe_fit(Text("Step-by-Step", font_size=34, color=TEAL)).to_edge(UP)
+        eq1 = safe_fit(MathTex(${tokens1}, font_size=52))
+        eq2 = safe_fit(MathTex("x^2", "+", "2", "x", "-", "8", "=", "0", font_size=52))
+        eq3 = safe_fit(MathTex("(", "x", "+", "4", ")", "(", "x", "-", "2", ")", "=", "0", font_size=52, color=YELLOW))
 
-        self.play(Write(title), Write(eq1))
-        self.wait(0.7)
-        self.play(TransformMatchingTex(eq1, eq2))
-        self.wait(0.7)
-        self.play(TransformMatchingTex(eq2, eq3))
-        self.play(FadeIn(ans, shift=UP * 0.3))
-        self.wait(1.0)
+        self.play(Write(title), Write(eq1), run_time=1.0)
+        self.wait(0.8)
+        self.play(TransformMatchingTex(eq1, eq2), run_time=1.0)
+        self.wait(0.8)
+        self.play(TransformMatchingTex(eq2, eq3), run_time=1.0)
+        self.wait(0.8)
 `;
   }
 
@@ -81,52 +116,48 @@ import numpy as np
 
 SKALA_UNIVERSAL = 1.2
 
+def safe_fit(mob):
+    mob.scale(SKALA_UNIVERSAL)
+    if mob.width > config.frame_width * 0.85:
+        mob.scale_to_fit_width(config.frame_width * 0.85)
+    return mob
+
 class ManiMoraScene(Scene):
     def construct(self):
-        axes = Axes(x_range=[-4, 4, 1], y_range=[-1.5, 1.5, 0.5], x_length=7, y_length=4).set_color(GREY_B).scale(SKALA_UNIVERSAL * 0.9)
+        axes = safe_fit(Axes(x_range=[-4, 4, 1], y_range=[-1.5, 1.5, 0.5], x_length=6.5, y_length=3.8).set_color(GREY_B))
         curve = axes.plot(lambda x: ${fn}, color=TEAL, stroke_width=5)
-        lbl = MathTex(r"${label}", color=TEAL).scale(SKALA_UNIVERSAL).next_to(axes, UP, buff=0.2)
+        lbl = safe_fit(MathTex(r"${label}", color=TEAL)).next_to(axes, UP, buff=0.25)
         self.play(Create(axes))
-        self.play(Create(curve), Write(lbl), run_time=1.8)
-        self.wait(1.0)
+        self.play(Create(curve), Write(lbl), run_time=1.5)
+        self.wait(0.8)
 `;
   }
 
-  if (p.includes('integral') || p.includes('area') || p.includes('calculus')) {
-    return `from manim import *
-
-SKALA_UNIVERSAL = 1.2
-
-class ManiMoraScene(Scene):
-    def construct(self):
-        axes = Axes(x_range=[0, 4, 1], y_range=[0, 10, 2], x_length=6.5, y_length=4.5).scale(SKALA_UNIVERSAL * 0.9)
-        curve = axes.plot(lambda x: 0.6 * x**2, color=BLUE)
-        area = axes.get_area(curve, x_range=[1, 3], color=TEAL, opacity=0.45)
-        formula = MathTex(r"\\int_1^3 0.6x^2\\,dx", color=TEAL).scale(SKALA_UNIVERSAL).next_to(axes, UP, buff=0.2)
-        self.play(Create(axes), Create(curve))
-        self.play(FadeIn(area), Write(formula))
-        self.wait(1.2)
-`;
-  }
-
-  const safePrompt = prompt.replace(/\\/g, '').replace(/"/g, "'").slice(0, 48);
+  // Clean math placeholder that never echoes raw prompt text
   return `from manim import *
 
 SKALA_UNIVERSAL = 1.2
 
+def safe_fit(mob):
+    mob.scale(SKALA_UNIVERSAL)
+    if mob.width > config.frame_width * 0.85:
+        mob.scale_to_fit_width(config.frame_width * 0.85)
+    return mob
+
 class ManiMoraScene(Scene):
     def construct(self):
-        heading = Text("${safePrompt || 'ManiMora Math'}", font_size=40, color=TEAL).scale(SKALA_UNIVERSAL)
-        box = SurroundingRectangle(heading, color=TEAL, buff=0.35, corner_radius=0.15)
-        self.play(Write(heading))
-        self.play(Create(box))
-        self.wait(1.2)
+        title = safe_fit(Text("Offline Math Preview", font_size=32, color=TEAL)).to_edge(UP)
+        eq = safe_fit(MathTex(r"e^{i\\pi} + 1 = 0", font_size=60, color=WHITE))
+        self.play(Write(title), Write(eq), run_time=1.0)
+        self.wait(1.0)
 `;
 }
 
-export async function generateManimFromPrompt(
-  prompt: string
-): Promise<{ code: string; usedOfflineFallback: boolean }> {
+export async function generateManimFromPrompt(prompt: string): Promise<{
+  code: string;
+  usedOfflineFallback: boolean;
+  error?: string;
+}> {
   const cfg = loadAIConfig();
   if (window.manimora?.aiGenerateManim) {
     const res = await window.manimora.aiGenerateManim({
@@ -134,8 +165,12 @@ export async function generateManimFromPrompt(
       apiKey: cfg.apiKey,
       model: cfg.model,
     });
-    if (!res.usedOfflineFallback && res.code) {
-      return { code: res.code, usedOfflineFallback: false };
+    if (!res.usedOfflineFallback) {
+      return {
+        code: res.code,
+        usedOfflineFallback: false,
+        error: res.error,
+      };
     }
   }
   return { code: offlinePromptToManim(prompt), usedOfflineFallback: true };
@@ -162,7 +197,11 @@ function offlineFixPython(code: string, errorMsg: string): string {
 export async function fixManimCodeWithAI(
   code: string,
   errorMessage: string
-): Promise<{ code: string; usedOfflineFallback: boolean }> {
+): Promise<{
+  code: string;
+  usedOfflineFallback: boolean;
+  error?: string;
+}> {
   const cfg = loadAIConfig();
   if (window.manimora?.aiFixManim) {
     const res = await window.manimora.aiFixManim({
@@ -171,8 +210,12 @@ export async function fixManimCodeWithAI(
       apiKey: cfg.apiKey,
       model: cfg.model,
     });
-    if (!res.usedOfflineFallback && res.code) {
-      return { code: res.code, usedOfflineFallback: false };
+    if (!res.usedOfflineFallback) {
+      return {
+        code: res.code,
+        usedOfflineFallback: false,
+        error: res.error,
+      };
     }
   }
   return {

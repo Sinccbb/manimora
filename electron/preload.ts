@@ -45,6 +45,11 @@ const api: ElectronAPI = {
     ipcRenderer.invoke('ai:generate', req),
   aiFixManim: (req: AIFixRequest) => ipcRenderer.invoke('ai:fix', req),
   aiHasEnvKey: () => ipcRenderer.invoke('ai:has-env-key'),
+  aiLoadConfig: () => ipcRenderer.invoke('ai:load-config'),
+  aiSaveConfig: (cfg: { apiKey: string; model: string }) =>
+    ipcRenderer.invoke('ai:save-config', cfg),
+  aiTestKey: (cfg: { apiKey?: string; model?: string }) =>
+    ipcRenderer.invoke('ai:test-key', cfg),
 };
 
 contextBridge.exposeInMainWorld('manimora', api);

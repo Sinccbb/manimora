@@ -50,7 +50,38 @@ export const InspectorPanel: React.FC = () => {
   const [aiBusy, setAiBusy] = useState(false);
   const [showAISettings, setShowAISettings] = useState(false);
   const [aiCfg, setAiCfg] = useState(() => loadAIConfig());
+  const [aiStatus, setAiStatus] = useState<{
+    kind: 'saved' | 'none' | 'error';
+    text: string;
+  }>({ kind: 'none', text: 'No API Key (Offline Mode)' });
+  const [aiNotice, setAiNotice] = useState<{
+    kind: 'error' | 'warn';
+    text: string;
+  } | null>(null);
   const [easingChoice, setEasingChoice] = useState<EasingType>('ease-in-out');
+
+  useEffect(() => {
+    window.manimora
+      ?.aiLoadConfig()
+      .then((saved) => {
+        const local = loadAIConfig();
+        const merged = {
+          apiKey: saved.apiKey || local.apiKey,
+          model: saved.model || local.model || 'gemini-4-hydrogen',
+        };
+        setAiCfg(merged);
+        saveAIConfig(merged);
+        if (saved.maskedKey) {
+          setAiStatus({
+            kind: 'saved',
+            text: `Key Saved (${saved.maskedKey}) — Ready`,
+          });
+        } else {
+          setAiStatus({ kind: 'none', text: 'No API Key (Offline Mode)' });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
   const selectedTransitionId = useProjectStore((s) => s.selectedTransitionId);
@@ -272,8 +303,20 @@ export const InspectorPanel: React.FC = () => {
     ).trim();
     if (!prompt) return;
     setAiBusy(true);
+    setAiNotice(null);
     try {
       const res = await generateManimFromPrompt(prompt);
+      if (res.error) {
+        setAiNotice({ kind: 'error', text: res.error });
+        setAiStatus({ kind: 'error', text: `API Error: ${res.error}` });
+        return;
+      }
+      if (res.usedOfflineFallback) {
+        setAiNotice({
+          kind: 'warn',
+          text: 'Running in Offline Mode (no Gemini API key saved). Save your Gemini API key below for full AI generation.',
+        });
+      }
       updateManimConfig(selectedClipId, { code: res.code, mode: 'ai' });
       await triggerManimRenderNow(selectedClipId, 'draft');
     } finally {
@@ -284,13 +327,64 @@ export const InspectorPanel: React.FC = () => {
   const handleFixWithAI = async () => {
     if (!clip.manim || !clip.manim.lastError) return;
     setAiBusy(true);
+    setAiNotice(null);
     try {
       const res = await fixManimCodeWithAI(
         clip.manim.code,
         clip.manim.lastError
       );
+      if (res.error) {
+        setAiNotice({ kind: 'error', text: res.error });
+        setAiStatus({ kind: 'error', text: `API Error: ${res.error}` });
+        return;
+      }
       updateManimConfig(selectedClipId, { code: res.code });
       await triggerManimRenderNow(selectedClipId, 'draft');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleSaveAISettings = async () => {
+    const trimmed = {
+      apiKey: aiCfg.apiKey.trim(),
+      model: (aiCfg.model || 'gemini-4-hydrogen').trim(),
+    };
+    setAiCfg(trimmed);
+    saveAIConfig(trimmed);
+    setAiNotice(null);
+    if (window.manimora?.aiSaveConfig) {
+      const saved = await window.manimora.aiSaveConfig(trimmed);
+      if (saved.maskedKey) {
+        setAiStatus({
+          kind: 'saved',
+          text: `Key Saved (${saved.maskedKey}) — Ready`,
+        });
+      } else {
+        setAiStatus({ kind: 'none', text: 'No API Key (Offline Mode)' });
+      }
+    }
+  };
+
+  const handleTestAIKey = async () => {
+    setAiBusy(true);
+    setAiNotice(null);
+    try {
+      await handleSaveAISettings();
+      if (!window.manimora?.aiTestKey) return;
+      const res = await window.manimora.aiTestKey({
+        apiKey: aiCfg.apiKey.trim(),
+        model: (aiCfg.model || 'gemini-4-hydrogen').trim(),
+      });
+      if (res.ok) {
+        setAiStatus({
+          kind: 'saved',
+          text: `Key Saved (${res.maskedKey || 'Env'}) — ${res.message}`,
+        });
+      } else {
+        setAiStatus({ kind: 'error', text: `API Error: ${res.message}` });
+        setAiNotice({ kind: 'error', text: res.message });
+      }
     } finally {
       setAiBusy(false);
     }
@@ -680,6 +774,18 @@ export const InspectorPanel: React.FC = () => {
 
             {(clip.manim.presetId === 'ai_magic' || clip.manim.mode === 'ai') && (
               <div className="space-y-2 pt-1">
+                {aiNotice && (
+                  <div
+                    className={`p-2 rounded-lg border text-[11px] leading-snug ${
+                      aiNotice.kind === 'error'
+                        ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
+                        : 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+                    }`}
+                  >
+                    {aiNotice.text}
+                  </div>
+                )}
+
                 <button
                   onClick={handleAIGenerate}
                   disabled={aiBusy}
@@ -688,13 +794,29 @@ export const InspectorPanel: React.FC = () => {
                   <Wand2 className="w-3.5 h-3.5" />
                   {aiBusy ? 'Generating...' : 'Generate & Render Animation'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setShowAISettings(!showAISettings)}
-                  className="text-[11px] text-zinc-400 hover:text-zinc-200 underline"
-                >
-                  {showAISettings ? 'Hide AI API Settings' : 'Configure Optional AI API Key'}
-                </button>
+
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAISettings(!showAISettings)}
+                    className="text-[11px] text-zinc-400 hover:text-zinc-200 underline"
+                  >
+                    {showAISettings ? 'Hide AI API Settings' : 'Gemini API Settings'}
+                  </button>
+                  <span
+                    className={`text-[10px] truncate max-w-[170px] ${
+                      aiStatus.kind === 'saved'
+                        ? 'text-emerald-400'
+                        : aiStatus.kind === 'error'
+                          ? 'text-rose-400'
+                          : 'text-amber-400'
+                    }`}
+                    title={aiStatus.text}
+                  >
+                    ● {aiStatus.text}
+                  </span>
+                </div>
+
                 {showAISettings && (
                   <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 space-y-2">
                     <label className="block space-y-1">
@@ -705,11 +827,9 @@ export const InspectorPanel: React.FC = () => {
                         type="password"
                         placeholder="AIza..."
                         value={aiCfg.apiKey}
-                        onChange={(e) => {
-                          const next = { ...aiCfg, apiKey: e.target.value };
-                          setAiCfg(next);
-                          saveAIConfig(next);
-                        }}
+                        onChange={(e) =>
+                          setAiCfg({ ...aiCfg, apiKey: e.target.value })
+                        }
                         className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1 text-[11px]"
                       />
                     </label>
@@ -721,14 +841,29 @@ export const InspectorPanel: React.FC = () => {
                         type="text"
                         placeholder="gemini-4-hydrogen"
                         value={aiCfg.model}
-                        onChange={(e) => {
-                          const next = { ...aiCfg, model: e.target.value };
-                          setAiCfg(next);
-                          saveAIConfig(next);
-                        }}
+                        onChange={(e) =>
+                          setAiCfg({ ...aiCfg, model: e.target.value })
+                        }
                         className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1 text-[11px]"
                       />
                     </label>
+                    <div className="flex gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={handleSaveAISettings}
+                        className="flex-1 py-1 px-2 rounded bg-teal-500 hover:bg-teal-400 text-zinc-950 text-[11px] font-semibold"
+                      >
+                        Save API Settings
+                      </button>
+                      <button
+                        type="button"
+                        disabled={aiBusy}
+                        onClick={handleTestAIKey}
+                        className="py-1 px-2.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium disabled:opacity-50"
+                      >
+                        Test Key
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

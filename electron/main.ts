@@ -7,6 +7,9 @@ import {
   fixManimViaGemini,
   generateManimViaGemini,
   hasEnvGeminiKey,
+  loadSavedAIConfig,
+  saveAIConfigToDisk,
+  testGeminiKey,
 } from './geminiAI';
 import { cancelManimRender, renderManimClip } from './manimRunner';
 import { probeEnvironment, probeMediaFile } from './mediaProbe';
@@ -209,6 +212,24 @@ app.whenReady().then(() => {
   ipcMain.handle('ai:has-env-key', async () => {
     return hasEnvGeminiKey();
   });
+
+  ipcMain.handle('ai:load-config', async () => {
+    return loadSavedAIConfig();
+  });
+
+  ipcMain.handle(
+    'ai:save-config',
+    async (_event, cfg: { apiKey: string; model: string }) => {
+      return saveAIConfigToDisk(cfg);
+    }
+  );
+
+  ipcMain.handle(
+    'ai:test-key',
+    async (_event, cfg: { apiKey?: string; model?: string }) => {
+      return testGeminiKey(cfg);
+    }
+  );
 
   createWindow();
 

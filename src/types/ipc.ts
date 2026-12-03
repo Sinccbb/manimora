@@ -76,6 +76,19 @@ export interface AIResult {
   error?: string;
 }
 
+export interface AISavedConfig {
+  apiKey: string;
+  model: string;
+  hasEnvKey: boolean;
+  maskedKey?: string;
+}
+
+export interface AITestResult {
+  ok: boolean;
+  message: string;
+  maskedKey?: string;
+}
+
 export interface ManimProgressEvent {
   clipId: string;
   percent: number;
@@ -127,6 +140,9 @@ export interface ElectronAPI {
   aiGenerateManim: (req: AIGenerateRequest) => Promise<AIResult>;
   aiFixManim: (req: AIFixRequest) => Promise<AIResult>;
   aiHasEnvKey: () => Promise<boolean>;
+  aiLoadConfig: () => Promise<AISavedConfig>;
+  aiSaveConfig: (cfg: { apiKey: string; model: string }) => Promise<AISavedConfig>;
+  aiTestKey: (cfg: { apiKey?: string; model?: string }) => Promise<AITestResult>;
 }
 
 declare global {
