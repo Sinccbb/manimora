@@ -62,7 +62,7 @@ Jalankan secara lokal:
 
 ```bash
 git clone https://github.com/Sinccbb/manimora.git
-cd "Manim Project"
+cd "manimora"
 npm install
 cp .env.example .env   # opsional: isi GEMINI_API_KEY, atau langsung simpan lewat UI Inspector
 npm run dev
