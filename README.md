@@ -1,4 +1,41 @@
-# ManiMora
+# ManiMora - Beginner-Friendly GUI & Video Editor for Manim
+
+**ManiMora** is a Filmora-style multi-track video editor integrated directly with **Manim Community Edition**. It bridges the gap between standard video editing and programmatic math animation—allowing creators to build smooth Manim animations without writing hundreds of lines of Python just to adjust timing or position.
+
+> **Looking for a Manim GUI or a no-code Manim editor?** ManiMora lets you treat Manim scenes as standard transparent clips on a multi-track timeline—complete with drag-and-drop transitions, Easy Forms, and AI prompt generation.
+
+## Why ManiMora?
+Standard video editors make it easy to cut clips, sync voiceovers, and move elements around, but animating mathematical equations is painful. Conversely, **Manim** produces gorgeous math animations, but coding every transition and timing adjustment from scratch slows down content creation for YouTube, TikTok, Reels, and lectures.
+
+ManiMora combines both workflows:
+- **No-Code Mode:** Use **Easy Forms** or **Gemini AI** to generate equations, graphs, and morphs visually.
+- **Pro Code Mode:** Edit the underlying Python code with **Two-Way Live Code Sync** and instant preview caching.
+
+## Key Features
+
+- **Easy Form (No-Code Manim Generator):** Built-in templates for *Step-by-Step Equation Morph*, *Dynamic Independent Variables*, *Function & Curve Plotters*, *Bar/Pie Charts*, and *Formula Callouts*.
+- **Ripple Timeline Dividers:** Adjust the timing of individual equation steps directly on the timeline (`S1 • 2.0s`, `S2 • 2.0s`) to match your voiceover without changing the total clip length.
+- **Drag-and-Drop Math Morphing & Transitions:** Apply standard transitions (`Fade`, `Dissolve`, `Zoom`, `Slide`) or native Manim morphs (`TransformMatchingTex`, `ReplacementTransform`, `Write`) directly between clips.
+- **Two-Way Live Code Sync:** Edit Python code in the **Code** tab for automatic background rendering (with SHA-256 disk caching) and one-click **Fix with AI** error handling.
+- **Adaptive Vertical Layouts (3:4 & 9:16):** Automatically docks the Preview Monitor into a vertical layout optimized for TikTok, Instagram Reels, and YouTube Shorts.
+- **Built-in Stock Media & Offline Audio:** Includes ready-to-use *Dark Math Grid* backgrounds, sound effects (`Whoosh`, `Ding`, `Pop`), and ambient background tracks.
+- **AI Prompt-to-Manim (Google Gemini):** Generate custom Manim animations from text prompts using your own Gemini API key.
+- **One-Click MP4 Export (FFmpeg):** Renders multi-track video, transparent Manim overlays, text, transitions, and audio into `720p` or `1080p` MP4 files.
+
+## Quick Start (Windows 1-Click Setup)
+
+1. Clone this repository:
+   ```bash
+   git clone https://github.com/Sinccbb/manimora.git
+   cd manimora
+   ```
+2. Double-click **`setup-manimora.bat`**. It automatically checks and installs Node.js, Python, FFmpeg, MiKTeX (LaTeX), Manim Community Edition, and npm dependencies.
+3. Launch the app via **`ManiMora.lnk`** or **`run.bat`**.
+
+*(Manual developer setup instructions using `npm install` and `npm run dev` remain the same—see documentation below.)*
+
+
+# ManiMora - IND Ver
 
 Video editor ala Filmora yang digabung langsung dengan **Manim Community Edition**, biar bikin video matematika tidak harus berakhir dengan nulis 200 baris Python cuma buat geser satu persamaan 2 senti ke kiri.
 
