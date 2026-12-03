@@ -1,0 +1,364 @@
+import React, { useRef, useState } from 'react';
+import {
+  Magnet,
+  Maximize2,
+  Plus,
+  Scissors,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { useProjectStore } from '../../store/projectStore';
+import { clamp } from '../../utils/time';
+import { TimeRuler } from './TimeRuler';
+import {
+  TimelineContextMenu,
+  type ContextMenuState,
+} from './TimelineContextMenu';
+import { TrackRow } from './TrackRow';
+
+export const TimelinePanel: React.FC = () => {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
+  const [renameTarget, setRenameTarget] = useState<{
+    clipId: string;
+    value: string;
+  } | null>(null);
+  const [durationTarget, setDurationTarget] = useState<{
+    clipId: string;
+    value: string;
+  } | null>(null);
+
+  const project = useProjectStore((s) => s.project);
+  const playheadTime = useProjectStore((s) => s.playheadTime);
+  const zoom = useProjectStore((s) => s.zoom);
+  const snapEnabled = useProjectStore((s) => s.snapEnabled);
+  const selectedClipId = useProjectStore((s) => s.selectedClipId);
+  const selectedTransitionId = useProjectStore((s) => s.selectedTransitionId);
+
+  const setPlayheadTime = useProjectStore((s) => s.setPlayheadTime);
+  const setZoom = useProjectStore((s) => s.setZoom);
+  const setSnapEnabled = useProjectStore((s) => s.setSnapEnabled);
+  const splitClipAtPlayhead = useProjectStore((s) => s.splitClipAtPlayhead);
+  const deleteClip = useProjectStore((s) => s.deleteClip);
+  const deleteTransition = useProjectStore((s) => s.deleteTransition);
+  const addTrack = useProjectStore((s) => s.addTrack);
+  const selectClip = useProjectStore((s) => s.selectClip);
+  const selectTransition = useProjectStore((s) => s.selectTransition);
+  const renameClip = useProjectStore((s) => s.renameClip);
+  const setClipDuration = useProjectStore((s) => s.setClipDuration);
+
+  const handleZoomToFit = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const laneWidth = Math.max(200, el.clientWidth - 190);
+    let contentEnd = 10;
+    for (const c of Object.values(project.clips)) {
+      contentEnd = Math.max(contentEnd, c.startTime + c.duration + 2);
+    }
+    const fitZoom = clamp(laneWidth / contentEnd, 5, 200);
+    setZoom(Math.round(fitZoom));
+  };
+
+  const handleWheel = (e: React.WheelEvent) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.15 : 0.87;
+      setZoom(clamp(Math.round(zoom * factor), 5, 200));
+    }
+  };
+
+  const handleDeleteSelected = () => {
+    if (selectedTransitionId) {
+      deleteTransition();
+    } else if (selectedClipId) {
+      deleteClip();
+    }
+  };
+
+  return (
+    <section className="h-full bg-zinc-900 border-t border-zinc-800 flex flex-col select-none relative">
+      {/* Timeline Toolbar */}
+      <div className="h-9 px-3 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/95 shrink-0 gap-2">
+        <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
+          <button
+            onClick={() => splitClipAtPlayhead()}
+            title="Split at Playhead (Ctrl+B)"
+            className="px-2 py-1 rounded text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-1.5 shrink-0"
+          >
+            <Scissors className="w-3.5 h-3.5 text-teal-400" />
+            Split
+          </button>
+          <button
+            onClick={handleDeleteSelected}
+            disabled={!selectedClipId && !selectedTransitionId}
+            title="Delete Selected Clip or Transition (Del)"
+            className="px-2 py-1 rounded text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-35 disabled:pointer-events-none flex items-center gap-1.5 shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+            Delete
+          </button>
+
+          <div className="h-4 w-px bg-zinc-800 mx-1 shrink-0" />
+
+          <button
+            onClick={() => setSnapEnabled(!snapEnabled)}
+            title="Toggle Snapping (N)"
+            className={`px-2 py-1 rounded text-xs flex items-center gap-1.5 border shrink-0 ${
+              snapEnabled
+                ? 'bg-teal-500/15 border-teal-500/40 text-teal-300'
+                : 'border-transparent text-zinc-400 hover:bg-zinc-800'
+            }`}
+          >
+            <Magnet className="w-3.5 h-3.5" />
+            Snap
+          </button>
+
+          <div className="h-4 w-px bg-zinc-800 mx-1 shrink-0" />
+
+          <button
+            onClick={() => addTrack('overlay')}
+            className="px-2 py-1 rounded text-[11px] text-zinc-300 hover:bg-zinc-800 flex items-center gap-1 shrink-0"
+          >
+            <Plus className="w-3 h-3 text-teal-400" />
+            Overlay
+          </button>
+          <button
+            onClick={() => addTrack('video')}
+            className="px-2 py-1 rounded text-[11px] text-zinc-300 hover:bg-zinc-800 flex items-center gap-1 shrink-0"
+          >
+            <Plus className="w-3 h-3 text-sky-400" />
+            Video
+          </button>
+          <button
+            onClick={() => addTrack('audio')}
+            className="px-2 py-1 rounded text-[11px] text-zinc-300 hover:bg-zinc-800 flex items-center gap-1 shrink-0"
+          >
+            <Plus className="w-3 h-3 text-amber-400" />
+            Audio
+          </button>
+        </div>
+
+        {/* Zoom Controls */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={handleZoomToFit}
+            title="Zoom to Fit Project"
+            className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-200 flex items-center gap-1"
+          >
+            <Maximize2 className="w-3 h-3" />
+            Fit
+          </button>
+          <button
+            onClick={() => setZoom(Math.round(zoom * 0.8))}
+            title="Zoom Out"
+            className="p-1 text-zinc-400 hover:text-zinc-200"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <input
+            type="range"
+            min={5}
+            max={200}
+            value={zoom}
+            onChange={(e) => setZoom(Number(e.target.value))}
+            className="w-24 accent-teal-500"
+            title={`Timeline Zoom: ${zoom}px/sec (Ctrl+Wheel)`}
+          />
+          <button
+            onClick={() => setZoom(Math.round(zoom * 1.25))}
+            title="Zoom In"
+            className="p-1 text-zinc-400 hover:text-zinc-200"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          <span className="text-[10px] font-mono text-zinc-500 w-12 text-right">
+            {zoom}px/s
+          </span>
+        </div>
+      </div>
+
+      {/* Scrollable Ruler + Tracks */}
+      <div
+        ref={scrollRef}
+        onWheel={handleWheel}
+        onMouseDown={(e) => {
+          if (e.button === 0 && e.target === e.currentTarget) {
+            selectClip(null);
+            selectTransition(null);
+          }
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setCtxMenu({
+            x: e.clientX,
+            y: e.clientY,
+            clipId: null,
+            trackId: null,
+            clickTime: playheadTime,
+          });
+        }}
+        className="flex-1 overflow-auto relative bg-zinc-950"
+      >
+        <div className="min-w-max relative">
+          {/* Ruler Row */}
+          <div className="flex sticky top-0 z-30 bg-zinc-900">
+            <div className="w-44 shrink-0 h-7 bg-zinc-900 border-r border-b border-zinc-800 px-2.5 flex items-center text-[11px] text-zinc-500 sticky left-0 z-30">
+              Tracks
+            </div>
+            <TimeRuler
+              duration={project.settings.duration}
+              zoom={zoom}
+              onScrub={setPlayheadTime}
+            />
+          </div>
+
+          {/* Tracks */}
+          <div>
+            {project.trackOrder.map((tid) => {
+              const track = project.tracks[tid];
+              if (!track) return null;
+              return (
+                <TrackRow
+                  key={tid}
+                  track={track}
+                  duration={project.settings.duration}
+                  zoom={zoom}
+                  onContextMenuClip={(e, clipId) => {
+                    const clip = project.clips[clipId];
+                    setCtxMenu({
+                      x: e.clientX,
+                      y: e.clientY,
+                      clipId,
+                      trackId: clip?.trackId ?? tid,
+                      clickTime: playheadTime,
+                    });
+                  }}
+                  onContextMenuEmpty={(e, trackId, clickTime) => {
+                    setCtxMenu({
+                      x: e.clientX,
+                      y: e.clientY,
+                      clipId: null,
+                      trackId,
+                      clickTime,
+                    });
+                  }}
+                />
+              );
+            })}
+          </div>
+
+          {/* Playhead Line */}
+          <div
+            style={{ left: `${176 + playheadTime * zoom}px` }}
+            className="absolute top-0 bottom-0 w-px bg-rose-500 pointer-events-none z-40"
+          >
+            <div className="w-2.5 h-3 -ml-[4.5px] bg-rose-500 rounded-b-sm" />
+          </div>
+        </div>
+      </div>
+
+      {ctxMenu && (
+        <TimelineContextMenu
+          menu={ctxMenu}
+          onClose={() => setCtxMenu(null)}
+          onRequestRename={(clipId) => {
+            const c = project.clips[clipId];
+            if (c) setRenameTarget({ clipId, value: c.name });
+          }}
+          onRequestDuration={(clipId) => {
+            const c = project.clips[clipId];
+            if (c) setDurationTarget({ clipId, value: c.duration.toFixed(2) });
+          }}
+        />
+      )}
+
+      {/* Inline Rename Modal */}
+      {renameTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              renameClip(renameTarget.clipId, renameTarget.value);
+              setRenameTarget(null);
+            }}
+            className="w-72 bg-zinc-900 border border-zinc-700 rounded-xl p-3 space-y-3 shadow-2xl"
+          >
+            <div className="text-xs font-semibold text-zinc-100">Rename Clip</div>
+            <input
+              autoFocus
+              type="text"
+              value={renameTarget.value}
+              onChange={(e) =>
+                setRenameTarget({ ...renameTarget, value: e.target.value })
+              }
+              className="w-full bg-zinc-950 border border-zinc-700 rounded px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-teal-500"
+            />
+            <div className="flex justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setRenameTarget(null)}
+                className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-2.5 py-1 rounded bg-teal-500 text-zinc-950 font-semibold"
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Inline Duration Modal */}
+      {durationTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const val = Number(durationTarget.value);
+              if (Number.isFinite(val) && val >= 0.2) {
+                setClipDuration(durationTarget.clipId, val);
+              }
+              setDurationTarget(null);
+            }}
+            className="w-72 bg-zinc-900 border border-zinc-700 rounded-xl p-3 space-y-3 shadow-2xl"
+          >
+            <div className="text-xs font-semibold text-zinc-100">
+              Clip Duration (seconds)
+            </div>
+            <input
+              autoFocus
+              type="number"
+              min={0.2}
+              step={0.1}
+              value={durationTarget.value}
+              onChange={(e) =>
+                setDurationTarget({ ...durationTarget, value: e.target.value })
+              }
+              className="w-full bg-zinc-950 border border-zinc-700 rounded px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-teal-500"
+            />
+            <div className="flex justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setDurationTarget(null)}
+                className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-2.5 py-1 rounded bg-teal-500 text-zinc-950 font-semibold"
+              >
+                Apply
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </section>
+  );
+};

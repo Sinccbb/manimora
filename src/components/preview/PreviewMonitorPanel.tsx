@@ -1,0 +1,760 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Pause,
+  Play,
+  RotateCw,
+  SkipBack,
+  Sparkles,
+} from 'lucide-react';
+import { useProjectStore } from '../../store/projectStore';
+import type { ContentBounds, TimelineClip } from '../../types/project';
+import {
+  evaluateClipTransformAtTime,
+  evaluateClipVolumeAtTime,
+} from '../../utils/keyframes';
+import { MANIM_PRESETS } from '../../utils/manimPresets';
+import { triggerManimRenderNow } from '../../utils/manimRenderTrigger';
+import { formatTimecode } from '../../utils/time';
+
+interface SnapGuide {
+  axis: 'x' | 'y';
+  /** Offset in px from stage center */
+  offsetPx: number;
+  color: 'teal' | 'magenta';
+}
+
+const SNAP_THRESHOLD_PX = 10;
+
+function getClipTightBounds(clip: TimelineClip): ContentBounds {
+  if (clip.kind === 'manim') {
+    return clip.manim?.contentBounds ?? { x: 0.12, y: 0.22, width: 0.76, height: 0.56 };
+  }
+  if (clip.kind === 'text') {
+    return { x: 0.15, y: 0.38, width: 0.7, height: 0.24 };
+  }
+  return { x: 0, y: 0, width: 1, height: 1 };
+}
+
+export const PreviewMonitorPanel: React.FC = () => {
+  const project = useProjectStore((s) => s.project);
+  const playheadTime = useProjectStore((s) => s.playheadTime);
+  const isPlaying = useProjectStore((s) => s.isPlaying);
+  const playbackQuality = useProjectStore((s) => s.playbackQuality);
+  const selectedClipId = useProjectStore((s) => s.selectedClipId);
+
+  const setPlayheadTime = useProjectStore((s) => s.setPlayheadTime);
+  const setIsPlaying = useProjectStore((s) => s.setIsPlaying);
+  const setPlaybackQuality = useProjectStore((s) => s.setPlaybackQuality);
+  const selectClip = useProjectStore((s) => s.selectClip);
+  const pushHistory = useProjectStore((s) => s.pushHistory);
+  const updateClipTransform = useProjectStore((s) => s.updateClipTransform);
+  const addManimClipFromPreset = useProjectStore((s) => s.addManimClipFromPreset);
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
+  const [activeGuides, setActiveGuides] = useState<SnapGuide[]>([]);
+
+  // Playback loop
+  useEffect(() => {
+    if (!isPlaying) return;
+    let rafId = 0;
+    let last = performance.now();
+
+    const tick = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      const state = useProjectStore.getState();
+      const next = state.playheadTime + dt;
+      if (next >= state.project.settings.duration) {
+        state.setPlayheadTime(0);
+        state.setIsPlaying(false);
+        return;
+      }
+      state.setPlayheadTime(next);
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isPlaying]);
+
+  // Visible clips ordered bottom-to-top
+  const activeVisualClips = useMemo(() => {
+    const result: TimelineClip[] = [];
+    const orderedTracks = [...project.trackOrder].reverse();
+    for (const tid of orderedTracks) {
+      const track = project.tracks[tid];
+      if (!track || track.hidden || track.kind === 'audio') continue;
+      for (const cid of track.clipIds) {
+        const clip = project.clips[cid];
+        if (!clip || clip.disabled) continue;
+        if (
+          playheadTime >= clip.startTime &&
+          playheadTime < clip.startTime + clip.duration
+        ) {
+          result.push(clip);
+        }
+      }
+    }
+    return result;
+  }, [project, playheadTime]);
+
+  const activeAudioClips = useMemo(() => {
+    const result: Array<{ clip: TimelineClip; trackMuted: boolean }> = [];
+    for (const tid of project.trackOrder) {
+      const track = project.tracks[tid];
+      if (!track) continue;
+      for (const cid of track.clipIds) {
+        const clip = project.clips[cid];
+        if (!clip || clip.disabled) continue;
+        if (
+          (clip.kind === 'audio' || clip.kind === 'video') &&
+          playheadTime >= clip.startTime &&
+          playheadTime < clip.startTime + clip.duration
+        ) {
+          result.push({ clip, trackMuted: track.muted });
+        }
+      }
+    }
+    return result;
+  }, [project, playheadTime]);
+
+  // Sync video & Manim <video> elements
+  useEffect(() => {
+    for (const clip of activeVisualClips) {
+      if (clip.kind !== 'video' && clip.kind !== 'manim') continue;
+      const el = videoRefs.current[clip.id];
+      if (!el) continue;
+
+      const localTime = Math.max(0, playheadTime - clip.startTime);
+      const targetTime = clip.sourceIn + localTime * clip.speed;
+      if (Math.abs(el.currentTime - targetTime) > 0.12) {
+        el.currentTime = Math.max(0, targetTime);
+      }
+
+      if (clip.kind === 'video') {
+        const track = project.tracks[clip.trackId];
+        const muted = Boolean(track?.muted || clip.audio.muted);
+        el.muted = muted;
+        if (!muted) {
+          el.volume = Math.min(1, evaluateClipVolumeAtTime(clip, localTime));
+        }
+      }
+
+      if (isPlaying && el.paused) {
+        el.play().catch(() => {});
+      } else if (!isPlaying && !el.paused) {
+        el.pause();
+      }
+    }
+  }, [activeVisualClips, playheadTime, isPlaying, project.tracks]);
+
+  // Sync standalone <audio> elements
+  useEffect(() => {
+    for (const { clip, trackMuted } of activeAudioClips) {
+      if (clip.kind !== 'audio') continue;
+      const el = audioRefs.current[clip.id];
+      if (!el) continue;
+
+      const localTime = Math.max(0, playheadTime - clip.startTime);
+      const targetTime = clip.sourceIn + localTime * clip.speed;
+      if (Math.abs(el.currentTime - targetTime) > 0.12) {
+        el.currentTime = Math.max(0, targetTime);
+      }
+      el.muted = trackMuted || clip.audio.muted;
+      el.volume = Math.min(1, evaluateClipVolumeAtTime(clip, localTime));
+
+      if (isPlaying && el.paused) {
+        el.play().catch(() => {});
+      } else if (!isPlaying && !el.paused) {
+        el.pause();
+      }
+    }
+  }, [activeAudioClips, playheadTime, isPlaying]);
+
+  const startCanvasDrag = (e: React.MouseEvent, clip: TimelineClip) => {
+    e.stopPropagation();
+    selectClip(clip.id);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const initX = clip.transform.x;
+    const initY = clip.transform.y;
+    let pushed = false;
+
+    const stageW = stageRef.current?.clientWidth ?? 400;
+    const stageH = stageRef.current?.clientHeight ?? 400;
+
+    // Collect magnetic snap targets in stage-center coordinates
+    const xTargets: Array<{ val: number; color: 'teal' | 'magenta' }> = [
+      { val: 0, color: 'teal' },
+      { val: -stageW / 6, color: 'magenta' },
+      { val: stageW / 6, color: 'magenta' },
+      { val: -stageW / 2, color: 'magenta' },
+      { val: stageW / 2, color: 'magenta' },
+    ];
+    const yTargets: Array<{ val: number; color: 'teal' | 'magenta' }> = [
+      { val: 0, color: 'teal' },
+      { val: -stageH / 6, color: 'magenta' },
+      { val: stageH / 6, color: 'magenta' },
+      { val: -stageH / 2, color: 'magenta' },
+      { val: stageH / 2, color: 'magenta' },
+    ];
+
+    for (const other of activeVisualClips) {
+      if (other.id === clip.id) continue;
+      xTargets.push({ val: other.transform.x, color: 'magenta' });
+      yTargets.push({ val: other.transform.y, color: 'magenta' });
+    }
+
+    const onMove = (ev: MouseEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!pushed && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
+        pushHistory();
+        pushed = true;
+      }
+      if (!pushed) return;
+
+      let nextX = Math.round(initX + dx);
+      let nextY = Math.round(initY + dy);
+      const guides: SnapGuide[] = [];
+
+      if (!ev.altKey) {
+        for (const xt of xTargets) {
+          if (Math.abs(nextX - xt.val) <= SNAP_THRESHOLD_PX) {
+            nextX = Math.round(xt.val);
+            guides.push({ axis: 'x', offsetPx: xt.val, color: xt.color });
+            break;
+          }
+        }
+        for (const yt of yTargets) {
+          if (Math.abs(nextY - yt.val) <= SNAP_THRESHOLD_PX) {
+            nextY = Math.round(yt.val);
+            guides.push({ axis: 'y', offsetPx: yt.val, color: yt.color });
+            break;
+          }
+        }
+      }
+
+      setActiveGuides(guides);
+      updateClipTransform(clip.id, { x: nextX, y: nextY }, false);
+    };
+
+    const onUp = () => {
+      setActiveGuides([]);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startHandleResize = (
+    e: React.MouseEvent,
+    clip: TimelineClip,
+    dirX: -1 | 0 | 1,
+    dirY: -1 | 0 | 1
+  ) => {
+    e.stopPropagation();
+    selectClip(clip.id);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const initSX = clip.transform.scaleX;
+    const initSY = clip.transform.scaleY;
+    let pushed = false;
+
+    const onMove = (ev: MouseEvent) => {
+      const dx = (ev.clientX - startX) * (dirX || 1);
+      const dy = (ev.clientY - startY) * (dirY || 1);
+      if (!pushed && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
+        pushHistory();
+        pushed = true;
+      }
+      if (!pushed) return;
+
+      if (dirX !== 0 && dirY !== 0) {
+        const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+        const factor = Math.max(0.1, 1 + delta / 140);
+        updateClipTransform(
+          clip.id,
+          {
+            scaleX: Math.round(initSX * factor * 100) / 100,
+            scaleY: Math.round(initSY * factor * 100) / 100,
+          },
+          false
+        );
+      } else if (dirX !== 0) {
+        const factorX = Math.max(0.1, 1 + dx / 140);
+        updateClipTransform(
+          clip.id,
+          { scaleX: Math.round(initSX * factorX * 100) / 100 },
+          false
+        );
+      } else if (dirY !== 0) {
+        const factorY = Math.max(0.1, 1 + dy / 140);
+        updateClipTransform(
+          clip.id,
+          { scaleY: Math.round(initSY * factorY * 100) / 100 },
+          false
+        );
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startCanvasRotate = (e: React.MouseEvent, clip: TimelineClip) => {
+    e.stopPropagation();
+    selectClip(clip.id);
+    const stageRect = stageRef.current?.getBoundingClientRect();
+    if (!stageRect) return;
+    const cx = stageRect.left + stageRect.width / 2 + clip.transform.x;
+    const cy = stageRect.top + stageRect.height / 2 + clip.transform.y;
+    let pushed = false;
+
+    const onMove = (ev: MouseEvent) => {
+      if (!pushed) {
+        pushHistory();
+        pushed = true;
+      }
+      const angleRad = Math.atan2(ev.clientY - cy, ev.clientX - cx);
+      let deg = Math.round((angleRad * 180) / Math.PI + 90);
+      if (!ev.altKey) {
+        for (const snapDeg of [0, 90, -90, 180, -180, 45, -45]) {
+          if (Math.abs(deg - snapDeg) <= 5) {
+            deg = snapDeg;
+            break;
+          }
+        }
+      }
+      updateClipTransform(clip.id, { rotation: deg }, false);
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const activeTransitions = useMemo(() => {
+    const all = Object.values(project.transitions ?? {});
+    return all.filter(
+      (tr) =>
+        playheadTime >= tr.startTime &&
+        playheadTime <= tr.startTime + tr.duration
+    );
+  }, [project.transitions, playheadTime]);
+
+  const frameStep = 1 / (project.settings.fps || 30);
+  const hasAnyClips = Object.keys(project.clips).length > 0;
+  const aspectRatio = project.settings.width / project.settings.height;
+
+  return (
+    <section className="h-full bg-zinc-950 flex flex-col min-w-0 select-none">
+      <div className="h-8 px-3 border-b border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400 shrink-0">
+        <span>
+          Preview ({project.settings.width}×{project.settings.height} @{' '}
+          {project.settings.fps}fps)
+        </span>
+        <div className="flex items-center gap-1 bg-zinc-900 p-0.5 rounded border border-zinc-800">
+          <button
+            onClick={() => setPlaybackQuality('draft')}
+            className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
+              playbackQuality === 'draft'
+                ? 'bg-zinc-700 text-white'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            Draft
+          </button>
+          <button
+            onClick={() => setPlaybackQuality('full')}
+            className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
+              playbackQuality === 'full'
+                ? 'bg-teal-600 text-white'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            Full
+          </button>
+        </div>
+      </div>
+
+      {/* Hidden Audio Elements */}
+      {activeAudioClips.map(({ clip }) => {
+        if (clip.kind !== 'audio' || !clip.assetId || !window.manimora) return null;
+        const asset = project.assets[clip.assetId];
+        if (!asset) return null;
+        return (
+          <audio
+            key={clip.id}
+            ref={(el) => {
+              audioRefs.current[clip.id] = el;
+            }}
+            src={window.manimora.toMediaUrl(asset.filePath)}
+            preload="auto"
+          />
+        );
+      })}
+
+      {/* Stage */}
+      <div className="flex-1 flex items-center justify-center p-4 overflow-hidden bg-zinc-950 relative">
+        {!hasAnyClips ? (
+          <div className="max-w-lg w-full p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 text-center space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-sm font-semibold text-zinc-100">
+                Create a Math Animation in 1 Click
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Pick a template below to instantly generate &amp; preview your animation — no coding required.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-left">
+              {MANIM_PRESETS.slice(0, 4).map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() => {
+                    const id = addManimClipFromPreset(p.id);
+                    triggerManimRenderNow(id, 'draft');
+                  }}
+                  className={`p-3 rounded-xl bg-gradient-to-br ${p.accentGradient} border hover:brightness-125 transition-all`}
+                >
+                  <div className="text-xs font-semibold text-zinc-100">
+                    {p.title}
+                  </div>
+                  <div className="text-[11px] text-zinc-300/80 mt-0.5 line-clamp-2">
+                    {p.subtitle}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div
+            ref={stageRef}
+            style={{
+              aspectRatio: `${aspectRatio}`,
+              maxHeight: '100%',
+              maxWidth: '100%',
+            }}
+            className="relative h-full bg-black border border-zinc-800 rounded shadow-2xl overflow-hidden flex items-center justify-center"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) selectClip(null);
+            }}
+          >
+            {activeVisualClips.length === 0 ? (
+              <div className="text-xs text-zinc-600 pointer-events-none">
+                No active clip at playhead
+              </div>
+            ) : (
+              activeVisualClips.map((clip) => {
+                const asset = clip.assetId
+                  ? project.assets[clip.assetId]
+                  : undefined;
+                const isSelected = clip.id === selectedClipId;
+                const localTime = Math.max(0, playheadTime - clip.startTime);
+                const t = evaluateClipTransformAtTime(clip, localTime);
+
+                let trOpacity = 1;
+                let trScale = 1;
+                let trTx = 0;
+                let trTy = 0;
+                let trBlur = 0;
+
+                for (const tr of activeTransitions) {
+                  if (tr.leftClipId !== clip.id && tr.rightClipId !== clip.id) {
+                    continue;
+                  }
+                  const p = Math.min(
+                    1,
+                    Math.max(
+                      0,
+                      (playheadTime - tr.startTime) /
+                        Math.max(0.05, tr.duration)
+                    )
+                  );
+                  const isIncoming = tr.rightClipId === clip.id;
+
+                  if (tr.kind === 'fade' || tr.kind === 'dissolve') {
+                    trOpacity *= isIncoming ? p : 1 - p;
+                  } else if (tr.kind === 'blur_dissolve') {
+                    trOpacity *= isIncoming ? p : 1 - p;
+                    trBlur = Math.sin(p * Math.PI) * 10;
+                  } else if (tr.kind === 'zoom_in') {
+                    trOpacity *= isIncoming ? p : 1 - p;
+                    trScale *= isIncoming ? 0.75 + 0.25 * p : 1 + 0.35 * p;
+                  } else if (tr.kind === 'zoom_out') {
+                    trOpacity *= isIncoming ? p : 1 - p;
+                    trScale *= isIncoming ? 1.3 - 0.3 * p : 1 - 0.25 * p;
+                  } else if (tr.kind === 'slide_left') {
+                    trTx += isIncoming ? (1 - p) * 260 : -p * 260;
+                  } else if (tr.kind === 'slide_right') {
+                    trTx += isIncoming ? -(1 - p) * 260 : p * 260;
+                  } else if (tr.kind === 'slide_up') {
+                    trTy += isIncoming ? (1 - p) * 260 : -p * 260;
+                  } else if (tr.kind === 'slide_down') {
+                    trTy += isIncoming ? -(1 - p) * 260 : p * 260;
+                  }
+                }
+
+                const transformStyle: React.CSSProperties = {
+                  transform: `translate(${t.x + trTx}px, ${t.y + trTy}px) scale(${t.scaleX * trScale}, ${t.scaleY * trScale}) rotate(${t.rotation}deg)`,
+                  opacity: t.opacity * trOpacity,
+                  filter:
+                    trBlur > 0.2 ? `blur(${trBlur.toFixed(1)}px)` : undefined,
+                };
+
+                const bounds = getClipTightBounds(clip);
+
+                return (
+                  <div
+                    key={clip.id}
+                    style={transformStyle}
+                    className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                  >
+                    {clip.kind === 'video' && asset && window.manimora ? (
+                      <video
+                        ref={(el) => {
+                          videoRefs.current[clip.id] = el;
+                        }}
+                        src={window.manimora.toMediaUrl(asset.filePath)}
+                        className="max-w-full max-h-full object-contain pointer-events-none"
+                        playsInline
+                      />
+                    ) : clip.kind === 'image' && asset && window.manimora ? (
+                      <img
+                        src={window.manimora.toMediaUrl(asset.filePath)}
+                        alt={clip.name}
+                        className="max-w-full max-h-full object-contain pointer-events-none"
+                      />
+                    ) : clip.kind === 'manim' ? (
+                      clip.manim?.outputPath && window.manimora ? (
+                        <video
+                          key={clip.manim.outputPath}
+                          ref={(el) => {
+                            videoRefs.current[clip.id] = el;
+                          }}
+                          src={window.manimora.toMediaUrl(clip.manim.outputPath)}
+                          className="w-full h-full object-contain pointer-events-none"
+                          playsInline
+                          muted
+                        />
+                      ) : (
+                        <div className="px-4 py-2.5 rounded-xl bg-teal-500/15 border border-teal-400/50 backdrop-blur-sm flex items-center gap-2 text-teal-200 pointer-events-none">
+                          {clip.manim?.renderStatus === 'rendering' ? (
+                            <Loader2 className="w-4 h-4 animate-spin text-teal-300" />
+                          ) : (
+                            <Sparkles className="w-4 h-4 text-teal-300" />
+                          )}
+                          <span className="text-xs font-medium">
+                            {clip.manim?.renderStatus === 'rendering'
+                              ? 'Rendering Manim...'
+                              : clip.manim?.renderStatus === 'error'
+                                ? 'Manim Error (see Inspector)'
+                                : clip.name}
+                          </span>
+                        </div>
+                      )
+                    ) : clip.kind === 'text' ? (
+                      <div
+                        style={{
+                          fontSize: `${Math.max(
+                            16,
+                            (clip.textOverlay?.fontSize ?? 48) * 0.5
+                          )}px`,
+                          color: clip.textOverlay?.color ?? '#ffffff',
+                        }}
+                        className="font-semibold drop-shadow pointer-events-none"
+                      >
+                        {clip.textOverlay?.text ?? clip.name}
+                      </div>
+                    ) : null}
+
+                    {/* Tight Content-Fitted Hitbox & Filmora Dashed Selection Box */}
+                    <div
+                      onMouseDown={(e) => startCanvasDrag(e, clip)}
+                      style={{
+                        left: `${bounds.x * 100}%`,
+                        top: `${bounds.y * 100}%`,
+                        width: `${bounds.width * 100}%`,
+                        height: `${bounds.height * 100}%`,
+                      }}
+                      className={`absolute pointer-events-auto cursor-move ${
+                        isSelected
+                          ? 'border border-dashed border-cyan-400 shadow-[0_0_0_1px_rgba(0,0,0,0.5)]'
+                          : ''
+                      }`}
+                    >
+                      {isSelected && (
+                        <>
+                          {/* Top Rotation Handle */}
+                          <div
+                            onMouseDown={(e) => startCanvasRotate(e, clip)}
+                            title="Drag to rotate (Hold Alt for freehand)"
+                            className="absolute -top-6 left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-cyan-400 border-2 border-zinc-950 flex items-center justify-center cursor-grab shadow"
+                          >
+                            <RotateCw className="w-2.5 h-2.5 text-zinc-950" />
+                          </div>
+                          <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-px h-2 bg-cyan-400 pointer-events-none" />
+
+                          {/* 8 Resize Handles */}
+                          <div
+                            onMouseDown={(e) => startHandleResize(e, clip, -1, -1)}
+                            className="absolute -top-1.5 -left-1.5 w-2.5 h-2.5 bg-cyan-400 border border-zinc-950 rounded-xs cursor-nwse-resize"
+                          />
+                          <div
+                            onMouseDown={(e) => startHandleResize(e, clip, 0, -1)}
+                            className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-2.5 h-2.5 bg-cyan-400 border border-zinc-950 rounded-xs cursor-ns-resize"
+                          />
+                          <div
+                            onMouseDown={(e) => startHandleResize(e, clip, 1, -1)}
+                            className="absolute -top-1.5 -right-1.5 w-2.5 h-2.5 bg-cyan-400 border border-zinc-950 rounded-xs cursor-nesw-resize"
+                          />
+                          <div
+                            onMouseDown={(e) => startHandleResize(e, clip, 1, 0)}
+                            className="absolute top-1/2 -right-1.5 -translate-y-1/2 w-2.5 h-2.5 bg-cyan-400 border border-zinc-950 rounded-xs cursor-ew-resize"
+                          />
+                          <div
+                            onMouseDown={(e) => startHandleResize(e, clip, 1, 1)}
+                            className="absolute -bottom-1.5 -right-1.5 w-2.5 h-2.5 bg-cyan-400 border border-zinc-950 rounded-xs cursor-nwse-resize"
+                          />
+                          <div
+                            onMouseDown={(e) => startHandleResize(e, clip, 0, 1)}
+                            className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-2.5 h-2.5 bg-cyan-400 border border-zinc-950 rounded-xs cursor-ns-resize"
+                          />
+                          <div
+                            onMouseDown={(e) => startHandleResize(e, clip, -1, 1)}
+                            className="absolute -bottom-1.5 -left-1.5 w-2.5 h-2.5 bg-cyan-400 border border-zinc-950 rounded-xs cursor-nesw-resize"
+                          />
+                          <div
+                            onMouseDown={(e) => startHandleResize(e, clip, -1, 0)}
+                            className="absolute top-1/2 -left-1.5 -translate-y-1/2 w-2.5 h-2.5 bg-cyan-400 border border-zinc-950 rounded-xs cursor-ew-resize"
+                          />
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+
+            {/* Magnetic Alignment Snap Guides */}
+            {activeGuides.map((g, idx) =>
+              g.axis === 'x' ? (
+                <div
+                  key={`gx_${idx}`}
+                  style={{ left: `calc(50% + ${g.offsetPx}px)` }}
+                  className={`absolute top-0 bottom-0 w-px pointer-events-none z-50 ${
+                    g.color === 'teal' ? 'bg-cyan-400' : 'bg-fuchsia-400'
+                  }`}
+                />
+              ) : (
+                <div
+                  key={`gy_${idx}`}
+                  style={{ top: `calc(50% + ${g.offsetPx}px)` }}
+                  className={`absolute left-0 right-0 h-px pointer-events-none z-50 ${
+                    g.color === 'teal' ? 'bg-cyan-400' : 'bg-fuchsia-400'
+                  }`}
+                />
+              )
+            )}
+
+            {/* Active Flash or Rendered Manim Morph Transition Overlays */}
+            {activeTransitions.map((tr) => {
+              const p = Math.min(
+                1,
+                Math.max(
+                  0,
+                  (playheadTime - tr.startTime) / Math.max(0.05, tr.duration)
+                )
+              );
+              if (tr.kind === 'flash') {
+                const flashAlpha = Math.sin(p * Math.PI) * 0.9;
+                return (
+                  <div
+                    key={tr.id}
+                    style={{ opacity: flashAlpha }}
+                    className="absolute inset-0 bg-white pointer-events-none z-40"
+                  />
+                );
+              }
+              if (tr.renderedMorphPath && window.manimora) {
+                return (
+                  <video
+                    key={tr.id}
+                    src={window.manimora.toMediaUrl(tr.renderedMorphPath)}
+                    className="absolute inset-0 w-full h-full object-contain pointer-events-none z-40"
+                    autoPlay
+                    muted
+                    playsInline
+                  />
+                );
+              }
+              return null;
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Transport Controls */}
+      <div className="h-11 px-4 border-t border-zinc-800/80 bg-zinc-900/60 flex items-center justify-between shrink-0">
+        <span className="font-mono text-xs text-teal-400 w-28">
+          {formatTimecode(playheadTime, project.settings.fps)}
+        </span>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              setIsPlaying(false);
+              setPlayheadTime(0);
+            }}
+            title="Jump to Start"
+            className="p-1.5 rounded hover:bg-zinc-800 text-zinc-300"
+          >
+            <SkipBack className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setPlayheadTime(playheadTime - frameStep)}
+            title="Step Back 1 Frame"
+            className="p-1.5 rounded hover:bg-zinc-800 text-zinc-300"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setIsPlaying(!isPlaying)}
+            title="Play / Pause (Space)"
+            className="w-8 h-8 rounded-full bg-teal-500 hover:bg-teal-400 text-zinc-950 flex items-center justify-center transition-colors shadow"
+          >
+            {isPlaying ? (
+              <Pause className="w-4 h-4 fill-current" />
+            ) : (
+              <Play className="w-4 h-4 fill-current ml-0.5" />
+            )}
+          </button>
+          <button
+            onClick={() => setPlayheadTime(playheadTime + frameStep)}
+            title="Step Forward 1 Frame"
+            className="p-1.5 rounded hover:bg-zinc-800 text-zinc-300"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <span className="font-mono text-xs text-zinc-500 w-28 text-right">
+          {formatTimecode(project.settings.duration, project.settings.fps)}
+        </span>
+      </div>
+    </section>
+  );
+};

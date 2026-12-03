@@ -1,0 +1,274 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import type { ExportRequest, ExportResult } from '../src/types/ipc';
+import type { TimelineClip } from '../src/types/project';
+
+let activeExport: { proc: ChildProcess; canceled: boolean } | null = null;
+
+function evenDim(n: number): number {
+  const rounded = Math.round(n);
+  return rounded % 2 === 0 ? rounded : rounded + 1;
+}
+
+function computeTargetResolution(
+  srcW: number,
+  srcH: number,
+  preset: ExportRequest['preset']
+): { width: number; height: number } {
+  if (preset === 'hq_1080p') {
+    return { width: evenDim(srcW), height: evenDim(srcH) };
+  }
+  // draft_720p: scale shorter/longer dimension proportionally
+  const scale = Math.min(1280 / Math.max(srcW, srcH), 720 / Math.min(srcW, srcH), 1);
+  return {
+    width: evenDim(srcW * scale),
+    height: evenDim(srcH * scale),
+  };
+}
+
+export async function exportProjectToMp4(
+  req: ExportRequest,
+  onProgress: (percent: number, message: string) => void
+): Promise<ExportResult> {
+  await cancelExport();
+
+  const { project, outputPath, preset } = req;
+  const { width, height } = computeTargetResolution(
+    project.settings.width,
+    project.settings.height,
+    preset
+  );
+  const fps = project.settings.fps || 30;
+
+  // Gather clips bottom-to-top
+  const visualClips: TimelineClip[] = [];
+  const audioClips: TimelineClip[] = [];
+
+  const reversedTracks = [...project.trackOrder].reverse();
+  for (const tid of reversedTracks) {
+    const track = project.tracks[tid];
+    if (!track) continue;
+    for (const cid of track.clipIds) {
+      const clip = project.clips[cid];
+      if (!clip || clip.disabled) continue;
+      if (!track.hidden && track.kind !== 'audio') {
+        if (
+          (clip.kind === 'video' || clip.kind === 'image') &&
+          clip.assetId &&
+          project.assets[clip.assetId]
+        ) {
+          visualClips.push(clip);
+        } else if (clip.kind === 'manim' && clip.manim?.outputPath) {
+          visualClips.push(clip);
+        }
+      }
+      if (!track.muted && !clip.audio.muted) {
+        if (clip.kind === 'audio' && clip.assetId && project.assets[clip.assetId]) {
+          audioClips.push(clip);
+        } else if (
+          clip.kind === 'video' &&
+          clip.assetId &&
+          project.assets[clip.assetId]?.hasAudio
+        ) {
+          audioClips.push(clip);
+        }
+      }
+    }
+  }
+
+  let totalDuration = 1;
+  for (const c of [...visualClips, ...audioClips]) {
+    totalDuration = Math.max(totalDuration, c.startTime + c.duration);
+  }
+
+  const args: string[] = ['-y', '-progress', 'pipe:1'];
+  const filterParts: string[] = [];
+
+  // Base black canvas
+  filterParts.push(
+    `color=c=black:s=${width}x${height}:d=${totalDuration.toFixed(3)}:r=${fps}[base0]`
+  );
+
+  let inputIdx = 0;
+  let lastVideoLabel = 'base0';
+
+  for (let i = 0; i < visualClips.length; i++) {
+    const clip = visualClips[i];
+    const filePath =
+      clip.kind === 'manim'
+        ? clip.manim!.outputPath!
+        : project.assets[clip.assetId!]!.filePath;
+
+    if (clip.kind === 'image') {
+      args.push('-loop', '1', '-t', clip.duration.toFixed(3), '-i', filePath);
+    } else if (clip.kind === 'manim' && filePath.toLowerCase().endsWith('.webm')) {
+      // Explicit libvpx-vp9 decoder preserves alpha channel
+      args.push('-c:v', 'libvpx-vp9', '-i', filePath);
+    } else {
+      args.push('-i', filePath);
+    }
+
+    const scaleRatioX = clip.transform.scaleX;
+    const scaleRatioY = clip.transform.scaleY;
+    const scaledW = evenDim(Math.max(16, width * scaleRatioX));
+    const scaledH = evenDim(Math.max(16, height * scaleRatioY));
+    const opacity = Math.min(1, Math.max(0, clip.transform.opacity));
+
+    const prepLabel = `vprep${i}`;
+    const outLabel = `vout${i}`;
+
+    const trimFilter =
+      clip.kind === 'image'
+        ? `setpts=PTS-STARTPTS+${clip.startTime.toFixed(3)}/TB`
+        : `trim=start=${clip.sourceIn.toFixed(3)}:duration=${clip.duration.toFixed(3)},setpts=PTS-STARTPTS+${clip.startTime.toFixed(3)}/TB`;
+
+    const allTransitions = Object.values(project.transitions ?? {});
+    const fadeFilters: string[] = [];
+    for (const tr of allTransitions) {
+      if (tr.rightClipId === clip.id && !tr.renderedMorphPath) {
+        fadeFilters.push(
+          `fade=t=in:st=${tr.startTime.toFixed(3)}:d=${tr.duration.toFixed(3)}:alpha=1`
+        );
+      }
+      if (tr.leftClipId === clip.id && !tr.renderedMorphPath) {
+        fadeFilters.push(
+          `fade=t=out:st=${tr.startTime.toFixed(3)}:d=${tr.duration.toFixed(3)}:alpha=1`
+        );
+      }
+    }
+    const fadeChain = fadeFilters.length > 0 ? `,${fadeFilters.join(',')}` : '';
+
+    filterParts.push(
+      `[${inputIdx}:v]${trimFilter},scale=${scaledW}:${scaledH}:force_original_aspect_ratio=decrease,format=rgba,colorchannelmixer=aa=${opacity.toFixed(2)}${fadeChain}[${prepLabel}]`
+    );
+
+    const endTime = (clip.startTime + clip.duration).toFixed(3);
+    const ox = Math.round(clip.transform.x);
+    const oy = Math.round(clip.transform.y);
+
+    filterParts.push(
+      `[${lastVideoLabel}][${prepLabel}]overlay=x=(W-w)/2+(${ox}):y=(H-h)/2+(${oy}):enable='between(t,${clip.startTime.toFixed(3)},${endTime})':eof_action=pass[${outLabel}]`
+    );
+
+    lastVideoLabel = outLabel;
+    inputIdx++;
+  }
+
+  // Overlay any rendered Manim morph transitions
+  const morphTransitions = Object.values(project.transitions ?? {}).filter(
+    (tr) => Boolean(tr.renderedMorphPath)
+  );
+  for (let m = 0; m < morphTransitions.length; m++) {
+    const tr = morphTransitions[m];
+    args.push('-c:v', 'libvpx-vp9', '-i', tr.renderedMorphPath!);
+    const mPrep = `mprep${m}`;
+    const mOut = `mout${m}`;
+    const endT = (tr.startTime + tr.duration).toFixed(3);
+    filterParts.push(
+      `[${inputIdx}:v]setpts=PTS-STARTPTS+${tr.startTime.toFixed(3)}/TB,scale=${width}:${height}:force_original_aspect_ratio=decrease,format=rgba[${mPrep}]`
+    );
+    filterParts.push(
+      `[${lastVideoLabel}][${mPrep}]overlay=x=(W-w)/2:y=(H-h)/2:enable='between(t,${tr.startTime.toFixed(3)},${endT})':eof_action=pass[${mOut}]`
+    );
+    lastVideoLabel = mOut;
+    inputIdx++;
+  }
+
+  const audioLabels: string[] = [];
+  for (let i = 0; i < audioClips.length; i++) {
+    const clip = audioClips[i];
+    const filePath = project.assets[clip.assetId!]!.filePath;
+    args.push('-i', filePath);
+
+    const aLabel = `aprep${i}`;
+    const delayMs = Math.max(0, Math.round(clip.startTime * 1000));
+    const vol = Math.max(0, Math.min(2, clip.audio.volume));
+
+    filterParts.push(
+      `[${inputIdx}:a]atrim=start=${clip.sourceIn.toFixed(3)}:duration=${clip.duration.toFixed(3)},asetpts=PTS-STARTPTS,volume=${vol.toFixed(2)},adelay=${delayMs}|${delayMs}[${aLabel}]`
+    );
+    audioLabels.push(`[${aLabel}]`);
+    inputIdx++;
+  }
+
+  let hasAudioOutput = false;
+  if (audioLabels.length === 1) {
+    filterParts.push(`${audioLabels[0]}anull[aout]`);
+    hasAudioOutput = true;
+  } else if (audioLabels.length > 1) {
+    filterParts.push(
+      `${audioLabels.join('')}amix=inputs=${audioLabels.length}:normalize=0[aout]`
+    );
+    hasAudioOutput = true;
+  }
+
+  args.push('-filter_complex', filterParts.join(';'));
+  args.push('-map', `[${lastVideoLabel}]`);
+  if (hasAudioOutput) {
+    args.push('-map', '[aout]', '-c:a', 'aac', '-b:a', '192k');
+  }
+
+  args.push(
+    '-c:v',
+    'libx264',
+    '-preset',
+    preset === 'draft_720p' ? 'veryfast' : 'medium',
+    '-crf',
+    preset === 'draft_720p' ? '23' : '18',
+    '-pix_fmt',
+    'yuv420p',
+    '-t',
+    totalDuration.toFixed(3),
+    outputPath
+  );
+
+  onProgress(5, 'Starting FFmpeg export...');
+
+  return new Promise<ExportResult>((resolve) => {
+    let stderrLog = '';
+    const proc = spawn('ffmpeg', args, { windowsHide: true });
+    const job = { proc, canceled: false };
+    activeExport = job;
+
+    proc.stdout.on('data', (chunk: Buffer) => {
+      const text = chunk.toString('utf-8');
+      const match = text.match(/out_time_ms=(\d+)/);
+      if (match) {
+        const outSec = Number(match[1]) / 1_000_000;
+        const pct = Math.min(99, Math.max(5, Math.round((outSec / totalDuration) * 100)));
+        onProgress(pct, `Encoding video (${pct}%)...`);
+      }
+    });
+
+    proc.stderr.on('data', (chunk: Buffer) => {
+      stderrLog += chunk.toString('utf-8');
+    });
+
+    proc.on('error', (err) => {
+      activeExport = null;
+      resolve({ success: false, error: err.message });
+    });
+
+    proc.on('close', (code) => {
+      activeExport = null;
+      if (job.canceled) {
+        resolve({ success: false, canceled: true });
+        return;
+      }
+      if (code !== 0) {
+        const tail = stderrLog.trim().split(/\r?\n/).slice(-4).join(' ');
+        resolve({ success: false, error: tail || `FFmpeg exited with code ${code}` });
+        return;
+      }
+      onProgress(100, 'Export complete!');
+      resolve({ success: true, outputPath });
+    });
+  });
+}
+
+export async function cancelExport(): Promise<void> {
+  if (activeExport) {
+    activeExport.canceled = true;
+    activeExport.proc.kill('SIGTERM');
+    activeExport = null;
+  }
+}

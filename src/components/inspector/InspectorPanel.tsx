@@ -1,0 +1,851 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  Code2,
+  Diamond,
+  Loader2,
+  Play,
+  Sliders,
+  Sparkles,
+  Trash2,
+  Volume2,
+  Wand2,
+} from 'lucide-react';
+import { useProjectStore } from '../../store/projectStore';
+import type { AnimatableProperty, EasingType } from '../../types/project';
+import {
+  fixManimCodeWithAI,
+  generateManimFromPrompt,
+  loadAIConfig,
+  saveAIConfig,
+} from '../../utils/aiManim';
+import { hasKeyframeNear } from '../../utils/keyframes';
+import { generateManimMorphCode } from '../../utils/manimMorph';
+import { generateCodeFromPreset, MANIM_PRESETS } from '../../utils/manimPresets';
+import {
+  scheduleManimAutoRender,
+  triggerManimRenderNow,
+} from '../../utils/manimRenderTrigger';
+
+type InspectorTab = 'easy' | 'code' | 'transform' | 'audio';
+
+export const InspectorPanel: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<InspectorTab>('easy');
+  const [renderProgress, setRenderProgress] = useState<{
+    percent: number;
+    message: string;
+  } | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [showAISettings, setShowAISettings] = useState(false);
+  const [aiCfg, setAiCfg] = useState(() => loadAIConfig());
+  const [easingChoice, setEasingChoice] = useState<EasingType>('ease-in-out');
+
+  const selectedClipId = useProjectStore((s) => s.selectedClipId);
+  const selectedTransitionId = useProjectStore((s) => s.selectedTransitionId);
+  const playheadTime = useProjectStore((s) => s.playheadTime);
+  const project = useProjectStore((s) => s.project);
+  const clip = useProjectStore((s) =>
+    s.selectedClipId ? s.project.clips[s.selectedClipId] : undefined
+  );
+  const selectedTransition = useProjectStore((s) =>
+    s.selectedTransitionId
+      ? s.project.transitions?.[s.selectedTransitionId]
+      : undefined
+  );
+
+  const updateClipTransform = useProjectStore((s) => s.updateClipTransform);
+  const updateClipAudio = useProjectStore((s) => s.updateClipAudio);
+  const updateManimConfig = useProjectStore((s) => s.updateManimConfig);
+  const toggleKeyframe = useProjectStore((s) => s.toggleKeyframe);
+  const updateTransition = useProjectStore((s) => s.updateTransition);
+  const deleteTransition = useProjectStore((s) => s.deleteTransition);
+
+  // Switch default tab based on clip kind
+  useEffect(() => {
+    if (!clip) return;
+    if (clip.kind === 'manim') {
+      setActiveTab((prev) =>
+        prev === 'transform' || prev === 'audio' ? 'easy' : prev
+      );
+    } else if (clip.kind === 'audio') {
+      setActiveTab('audio');
+    } else {
+      setActiveTab('transform');
+    }
+  }, [clip?.id, clip?.kind]);
+
+  // Listen to Manim progress events for selected clip
+  useEffect(() => {
+    if (!window.manimora) return;
+    return window.manimora.onManimProgress((ev) => {
+      if (ev.clipId === selectedClipId) {
+        setRenderProgress({ percent: ev.percent, message: ev.message });
+        if (ev.percent >= 100) {
+          setTimeout(() => setRenderProgress(null), 800);
+        }
+      }
+    });
+  }, [selectedClipId]);
+
+  if (selectedTransition && selectedTransitionId) {
+    const isManimMorph = selectedTransition.kind.startsWith('manim_');
+    const handleRenderMorph = async () => {
+      if (!window.manimora) return;
+      const leftClip = selectedTransition.leftClipId
+        ? project.clips[selectedTransition.leftClipId]
+        : undefined;
+      const rightClip = selectedTransition.rightClipId
+        ? project.clips[selectedTransition.rightClipId]
+        : undefined;
+      const code = generateManimMorphCode(
+        selectedTransition.kind,
+        leftClip,
+        rightClip,
+        selectedTransition.duration
+      );
+      updateTransition(selectedTransitionId, { morphStatus: 'rendering' }, false);
+      const res = await window.manimora.renderManimClip({
+        clipId: selectedTransitionId,
+        code,
+        quality: 'draft',
+        width: project.settings.width,
+        height: project.settings.height,
+        fps: project.settings.fps,
+      });
+      if (res.success && res.outputPath) {
+        updateTransition(
+          selectedTransitionId,
+          { morphStatus: 'ready', renderedMorphPath: res.outputPath },
+          false
+        );
+      } else {
+        updateTransition(selectedTransitionId, { morphStatus: 'error' }, false);
+      }
+    };
+
+    return (
+      <aside className="h-full bg-zinc-900/90 border-l border-zinc-800 flex flex-col min-w-0">
+        <div className="px-3 py-2.5 border-b border-zinc-800 flex items-center justify-between">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <ArrowLeftRight className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+            <span className="text-xs font-medium text-zinc-200 truncate">
+              {selectedTransition.name}
+            </span>
+          </div>
+          <button
+            onClick={() => deleteTransition(selectedTransitionId)}
+            title="Delete Transition"
+            className="p-1 rounded hover:bg-zinc-800 text-rose-400"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="p-3 space-y-4 text-xs">
+          <div className="text-[11px] text-zinc-400">
+            Placement:{' '}
+            <span className="text-zinc-200 uppercase">
+              {selectedTransition.placement}
+            </span>
+          </div>
+
+          <label className="block space-y-1">
+            <div className="flex justify-between text-zinc-400">
+              <span>Duration</span>
+              <span className="font-mono text-zinc-200">
+                {selectedTransition.duration.toFixed(2)}s
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.2}
+              max={5.0}
+              step={0.05}
+              value={selectedTransition.duration}
+              onChange={(e) => {
+                const nextDur = Number(e.target.value);
+                const center =
+                  selectedTransition.startTime + selectedTransition.duration / 2;
+                const nextStart =
+                  selectedTransition.placement === 'between'
+                    ? Math.max(0, center - nextDur / 2)
+                    : selectedTransition.startTime;
+                updateTransition(selectedTransitionId, {
+                  duration: nextDur,
+                  startTime: nextStart,
+                });
+              }}
+              className="w-full accent-purple-500"
+            />
+          </label>
+
+          {isManimMorph && (
+            <div className="space-y-2 pt-2 border-t border-zinc-800">
+              <p className="text-[11px] text-zinc-400 leading-relaxed">
+                Smart Math Morph auto-splits LaTeX tokens between adjacent clips without <code className="text-teal-300">key_map</code>.
+              </p>
+              <button
+                onClick={handleRenderMorph}
+                disabled={selectedTransition.morphStatus === 'rendering'}
+                className="w-full py-2 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {selectedTransition.morphStatus === 'rendering'
+                  ? 'Rendering Morph...'
+                  : 'Render Math Morph Preview'}
+              </button>
+            </div>
+          )}
+        </div>
+      </aside>
+    );
+  }
+
+  if (!clip || !selectedClipId) {
+    return (
+      <aside className="h-full bg-zinc-900/90 border-l border-zinc-800 flex flex-col">
+        <div className="px-3 py-2.5 border-b border-zinc-800 text-xs font-medium text-zinc-300">
+          Inspector
+        </div>
+        <div className="flex-1 flex items-center justify-center p-6 text-center text-xs text-zinc-500">
+          Select a clip on the timeline or preview monitor to edit its settings.
+        </div>
+      </aside>
+    );
+  }
+
+  const localTime = Math.max(0, playheadTime - clip.startTime);
+  const presetDef = clip.manim?.presetId
+    ? MANIM_PRESETS.find((p) => p.id === clip.manim?.presetId)
+    : undefined;
+
+  const handleEasyFieldChange = (
+    key: string,
+    value: string | number | boolean
+  ) => {
+    if (!clip.manim) return;
+    const nextParams = { ...(clip.manim.params ?? {}), [key]: value };
+
+    if (clip.manim.presetId === 'ai_magic' || clip.manim.mode === 'ai') {
+      updateManimConfig(selectedClipId, {
+        params: nextParams,
+        prompt: String(value),
+      });
+      return;
+    }
+
+    const nextCode = clip.manim.presetId
+      ? generateCodeFromPreset(clip.manim.presetId, nextParams)
+      : clip.manim.code;
+
+    updateManimConfig(selectedClipId, {
+      params: nextParams,
+      code: nextCode,
+    });
+    scheduleManimAutoRender(selectedClipId, 1200);
+  };
+
+  const handleCodeChange = (newCode: string) => {
+    updateManimConfig(selectedClipId, { code: newCode });
+    scheduleManimAutoRender(selectedClipId, 1200);
+  };
+
+  const handleAIGenerate = async () => {
+    if (!clip.manim) return;
+    const prompt = String(
+      clip.manim.prompt ?? clip.manim.params?.prompt ?? ''
+    ).trim();
+    if (!prompt) return;
+    setAiBusy(true);
+    try {
+      const res = await generateManimFromPrompt(prompt);
+      updateManimConfig(selectedClipId, { code: res.code, mode: 'ai' });
+      await triggerManimRenderNow(selectedClipId, 'draft');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleFixWithAI = async () => {
+    if (!clip.manim || !clip.manim.lastError) return;
+    setAiBusy(true);
+    try {
+      const res = await fixManimCodeWithAI(
+        clip.manim.code,
+        clip.manim.lastError
+      );
+      updateManimConfig(selectedClipId, { code: res.code });
+      await triggerManimRenderNow(selectedClipId, 'draft');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const renderKeyframeButton = (prop: AnimatableProperty) => {
+    const active = Boolean(hasKeyframeNear(clip.keyframes[prop], localTime));
+    return (
+      <button
+        type="button"
+        onClick={() => toggleKeyframe(selectedClipId, prop, easingChoice)}
+        title={
+          active
+            ? 'Remove keyframe at playhead'
+            : `Add ${easingChoice} keyframe at playhead`
+        }
+        className={`p-1 rounded transition-colors ${
+          active
+            ? 'text-amber-400 bg-amber-500/15'
+            : 'text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800'
+        }`}
+      >
+        <Diamond className={`w-3 h-3 ${active ? 'fill-amber-400' : ''}`} />
+      </button>
+    );
+  };
+
+  return (
+    <aside className="h-full bg-zinc-900/90 border-l border-zinc-800 flex flex-col min-w-0">
+      <div className="px-3 py-2 border-b border-zinc-800 shrink-0 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-zinc-200 truncate">
+            {clip.name}
+          </p>
+          <p className="text-[11px] text-zinc-500">
+            {clip.kind.toUpperCase()} • {clip.duration.toFixed(2)}s
+          </p>
+        </div>
+        {clip.kind === 'manim' && clip.manim && (
+          <span
+            className={`text-[10px] px-2 py-0.5 rounded-full border shrink-0 ${
+              clip.manim.renderStatus === 'rendering'
+                ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                : clip.manim.renderStatus === 'ready'
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                  : clip.manim.renderStatus === 'error'
+                    ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+                    : 'border-zinc-700 bg-zinc-800 text-zinc-400'
+            }`}
+          >
+            {clip.manim.renderStatus}
+          </span>
+        )}
+      </div>
+
+      {/* Tabs */}
+      <div className="flex border-b border-zinc-800 px-2 pt-1.5 gap-1 shrink-0 overflow-x-auto">
+        {clip.kind === 'manim' && (
+          <>
+            <button
+              onClick={() => setActiveTab('easy')}
+              className={`px-2 py-1.5 text-xs rounded-t flex items-center gap-1 shrink-0 ${
+                activeTab === 'easy'
+                  ? 'bg-zinc-950 text-teal-400 border-t border-x border-zinc-800'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Easy Form
+            </button>
+            <button
+              onClick={() => setActiveTab('code')}
+              className={`px-2 py-1.5 text-xs rounded-t flex items-center gap-1 shrink-0 ${
+                activeTab === 'code'
+                  ? 'bg-zinc-950 text-teal-400 border-t border-x border-zinc-800'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Code2 className="w-3.5 h-3.5" />
+              Code
+            </button>
+          </>
+        )}
+        <button
+          onClick={() => setActiveTab('transform')}
+          className={`px-2 py-1.5 text-xs rounded-t flex items-center gap-1 shrink-0 ${
+            activeTab === 'transform'
+              ? 'bg-zinc-950 text-teal-400 border-t border-x border-zinc-800'
+              : 'text-zinc-400 hover:text-zinc-200'
+          }`}
+        >
+          <Sliders className="w-3.5 h-3.5" />
+          Transform
+        </button>
+        <button
+          onClick={() => setActiveTab('audio')}
+          className={`px-2 py-1.5 text-xs rounded-t flex items-center gap-1 shrink-0 ${
+            activeTab === 'audio'
+              ? 'bg-zinc-950 text-teal-400 border-t border-x border-zinc-800'
+              : 'text-zinc-400 hover:text-zinc-200'
+          }`}
+        >
+          <Volume2 className="w-3.5 h-3.5" />
+          Audio
+        </button>
+      </div>
+
+      {/* Render Progress Bar */}
+      {clip.kind === 'manim' && clip.manim?.renderStatus === 'rendering' && (
+        <div className="px-3 py-2 bg-zinc-900 border-b border-zinc-800 space-y-1 shrink-0">
+          <div className="flex items-center justify-between text-[11px] text-teal-300">
+            <span className="flex items-center gap-1.5">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              {renderProgress?.message || 'Rendering Manim preview...'}
+            </span>
+            <span>{renderProgress?.percent ?? 15}%</span>
+          </div>
+          <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-teal-500 transition-all duration-200"
+              style={{ width: `${renderProgress?.percent ?? 15}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="flex-1 overflow-y-auto p-3 bg-zinc-950/60 space-y-4">
+        {/* EASY FORM TAB */}
+        {activeTab === 'easy' && clip.kind === 'manim' && clip.manim && (
+          <div className="space-y-3 text-xs">
+            {presetDef ? (
+              presetDef.fields.map((field) => {
+                const val =
+                  clip.manim?.params?.[field.key] ??
+                  presetDef.defaultParams[field.key] ??
+                  '';
+
+                if (field.type === 'boolean') {
+                  return (
+                    <label
+                      key={field.key}
+                      className="flex items-center gap-2 text-zinc-200 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(val)}
+                        onChange={(e) =>
+                          handleEasyFieldChange(field.key, e.target.checked)
+                        }
+                        className="accent-teal-500"
+                      />
+                      {field.label}
+                    </label>
+                  );
+                }
+
+                if (field.type === 'select') {
+                  return (
+                    <label key={field.key} className="block space-y-1">
+                      <span className="text-zinc-400">{field.label}</span>
+                      <select
+                        value={String(val)}
+                        onChange={(e) =>
+                          handleEasyFieldChange(field.key, e.target.value)
+                        }
+                        className="w-full bg-zinc-900 border border-zinc-800 rounded px-2.5 py-1.5 text-zinc-200"
+                      >
+                        {field.options?.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  );
+                }
+
+                if (field.type === 'color') {
+                  return (
+                    <label
+                      key={field.key}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="text-zinc-400">{field.label}</span>
+                      <input
+                        type="color"
+                        value={String(val || '#2dd4bf')}
+                        onChange={(e) =>
+                          handleEasyFieldChange(field.key, e.target.value)
+                        }
+                        className="w-10 h-7 bg-transparent border border-zinc-700 rounded cursor-pointer"
+                      />
+                    </label>
+                  );
+                }
+
+                return (
+                  <label key={field.key} className="block space-y-1">
+                    <span className="text-zinc-400">{field.label}</span>
+                    <input
+                      type={field.type === 'number' ? 'number' : 'text'}
+                      min={field.min}
+                      max={field.max}
+                      step={field.step}
+                      placeholder={field.placeholder}
+                      value={String(val)}
+                      onChange={(e) =>
+                        handleEasyFieldChange(
+                          field.key,
+                          field.type === 'number'
+                            ? Number(e.target.value)
+                            : e.target.value
+                        )
+                      }
+                      className="w-full bg-zinc-900 border border-zinc-800 focus:border-teal-500 outline-none rounded px-2.5 py-1.5 text-zinc-100"
+                    />
+                  </label>
+                );
+              })
+            ) : (
+              <p className="text-zinc-400">
+                Custom script clip. Switch to the Code tab to edit Python directly.
+              </p>
+            )}
+
+            {(clip.manim.presetId === 'ai_magic' || clip.manim.mode === 'ai') && (
+              <div className="space-y-2 pt-1">
+                <button
+                  onClick={handleAIGenerate}
+                  disabled={aiBusy}
+                  className="w-full py-2 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  {aiBusy ? 'Generating...' : 'Generate & Render Animation'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAISettings(!showAISettings)}
+                  className="text-[11px] text-zinc-400 hover:text-zinc-200 underline"
+                >
+                  {showAISettings ? 'Hide AI API Settings' : 'Configure Optional AI API Key'}
+                </button>
+                {showAISettings && (
+                  <div className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 space-y-2">
+                    <label className="block space-y-1">
+                      <span className="text-[10px] text-zinc-400">
+                        Gemini API Key (or set GEMINI_API_KEY env var)
+                      </span>
+                      <input
+                        type="password"
+                        placeholder="AIza..."
+                        value={aiCfg.apiKey}
+                        onChange={(e) => {
+                          const next = { ...aiCfg, apiKey: e.target.value };
+                          setAiCfg(next);
+                          saveAIConfig(next);
+                        }}
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1 text-[11px]"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10px] text-zinc-400">
+                        Gemini Model ID
+                      </span>
+                      <input
+                        type="text"
+                        placeholder="gemini-4-hydrogen"
+                        value={aiCfg.model}
+                        onChange={(e) => {
+                          const next = { ...aiCfg, model: e.target.value };
+                          setAiCfg(next);
+                          saveAIConfig(next);
+                        }}
+                        className="w-full bg-zinc-950 border border-zinc-800 rounded px-2 py-1 text-[11px]"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="pt-2 flex gap-2">
+              <button
+                onClick={() => triggerManimRenderNow(selectedClipId, 'draft')}
+                className="flex-1 py-1.5 px-2.5 rounded bg-teal-500 hover:bg-teal-400 text-zinc-950 font-semibold flex items-center justify-center gap-1.5"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Update Preview
+              </button>
+              <button
+                onClick={() => triggerManimRenderNow(selectedClipId, 'high')}
+                className="py-1.5 px-2.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium"
+              >
+                Render HQ
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* CODE TAB */}
+        {activeTab === 'code' && clip.kind === 'manim' && clip.manim && (
+          <div className="space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-zinc-400">
+                Auto-renders 1.2s after typing
+              </span>
+              <div className="flex gap-1.5">
+                <button
+                  onClick={() => triggerManimRenderNow(selectedClipId, 'draft')}
+                  className="px-2.5 py-1 rounded bg-teal-500 hover:bg-teal-400 text-zinc-950 font-semibold"
+                >
+                  Update Preview
+                </button>
+                <button
+                  onClick={() => triggerManimRenderNow(selectedClipId, 'high')}
+                  className="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200"
+                >
+                  HQ
+                </button>
+              </div>
+            </div>
+
+            {clip.manim.lastError && (
+              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/40 text-rose-200 space-y-2">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <p className="text-[11px] leading-snug">
+                    {clip.manim.lastError}
+                  </p>
+                </div>
+                <button
+                  onClick={handleFixWithAI}
+                  disabled={aiBusy}
+                  className="px-2.5 py-1 rounded bg-rose-500 hover:bg-rose-400 text-zinc-950 text-[11px] font-semibold flex items-center gap-1"
+                >
+                  <Wand2 className="w-3 h-3" />
+                  {aiBusy ? 'Fixing...' : 'Fix with AI'}
+                </button>
+              </div>
+            )}
+
+            <div className="relative rounded-lg border border-zinc-800 bg-zinc-900 overflow-hidden flex font-mono text-[11px]">
+              <div className="py-2 px-1.5 bg-zinc-950 text-zinc-600 select-none text-right border-r border-zinc-800">
+                {clip.manim.code.split('\n').map((_, idx) => {
+                  const lineNum = idx + 1;
+                  const isErr = clip.manim?.errorLine === lineNum;
+                  return (
+                    <div
+                      key={lineNum}
+                      className={`leading-5 px-1 ${
+                        isErr ? 'bg-rose-500/30 text-rose-300 font-bold' : ''
+                      }`}
+                    >
+                      {lineNum}
+                    </div>
+                  );
+                })}
+              </div>
+              <textarea
+                value={clip.manim.code}
+                onChange={(e) => handleCodeChange(e.target.value)}
+                spellCheck={false}
+                rows={16}
+                className="flex-1 bg-transparent p-2 text-teal-200 outline-none resize-y leading-5 whitespace-pre overflow-x-auto"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* TRANSFORM TAB */}
+        {activeTab === 'transform' && (
+          <div className="space-y-3 text-xs">
+            <div className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded px-2.5 py-1.5">
+              <span className="text-zinc-400 text-[11px]">Keyframe Easing</span>
+              <select
+                value={easingChoice}
+                onChange={(e) => setEasingChoice(e.target.value as EasingType)}
+                className="bg-zinc-950 border border-zinc-700 rounded px-1.5 py-0.5 text-[11px] text-zinc-200"
+              >
+                <option value="linear">Linear</option>
+                <option value="ease-in">Ease In</option>
+                <option value="ease-out">Ease Out</option>
+                <option value="ease-in-out">Ease In-Out</option>
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <div className="flex items-center justify-between text-zinc-400">
+                  <span>Position X</span>
+                  {renderKeyframeButton('x')}
+                </div>
+                <input
+                  type="number"
+                  value={Math.round(clip.transform.x)}
+                  onChange={(e) =>
+                    updateClipTransform(selectedClipId, {
+                      x: Number(e.target.value) || 0,
+                    })
+                  }
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1 text-zinc-200"
+                />
+              </label>
+              <label className="space-y-1">
+                <div className="flex items-center justify-between text-zinc-400">
+                  <span>Position Y</span>
+                  {renderKeyframeButton('y')}
+                </div>
+                <input
+                  type="number"
+                  value={Math.round(clip.transform.y)}
+                  onChange={(e) =>
+                    updateClipTransform(selectedClipId, {
+                      y: Number(e.target.value) || 0,
+                    })
+                  }
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1 text-zinc-200"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <div className="flex items-center justify-between text-zinc-400">
+                  <span>Scale X</span>
+                  {renderKeyframeButton('scaleX')}
+                </div>
+                <input
+                  type="number"
+                  step="0.05"
+                  value={Number(clip.transform.scaleX.toFixed(2))}
+                  onChange={(e) =>
+                    updateClipTransform(selectedClipId, {
+                      scaleX: Number(e.target.value) || 1,
+                    })
+                  }
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1 text-zinc-200"
+                />
+              </label>
+              <label className="space-y-1">
+                <div className="flex items-center justify-between text-zinc-400">
+                  <span>Scale Y</span>
+                  {renderKeyframeButton('scaleY')}
+                </div>
+                <input
+                  type="number"
+                  step="0.05"
+                  value={Number(clip.transform.scaleY.toFixed(2))}
+                  onChange={(e) =>
+                    updateClipTransform(selectedClipId, {
+                      scaleY: Number(e.target.value) || 1,
+                    })
+                  }
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1 text-zinc-200"
+                />
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <div className="flex justify-between items-center text-zinc-400">
+                <span>Rotation ({clip.transform.rotation}°)</span>
+                {renderKeyframeButton('rotation')}
+              </div>
+              <input
+                type="range"
+                min={-180}
+                max={180}
+                value={clip.transform.rotation}
+                onChange={(e) =>
+                  updateClipTransform(selectedClipId, {
+                    rotation: Number(e.target.value),
+                  })
+                }
+                className="w-full accent-teal-500"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <div className="flex justify-between items-center text-zinc-400">
+                <span>Opacity ({Math.round(clip.transform.opacity * 100)}%)</span>
+                {renderKeyframeButton('opacity')}
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={clip.transform.opacity}
+                onChange={(e) =>
+                  updateClipTransform(selectedClipId, {
+                    opacity: Number(e.target.value),
+                  })
+                }
+                className="w-full accent-teal-500"
+              />
+            </label>
+          </div>
+        )}
+
+        {/* AUDIO TAB */}
+        {activeTab === 'audio' && (
+          <div className="space-y-3 text-xs">
+            <label className="block space-y-1">
+              <div className="flex justify-between items-center text-zinc-400">
+                <span>Volume ({Math.round(clip.audio.volume * 100)}%)</span>
+                {renderKeyframeButton('volume')}
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={2}
+                step={0.05}
+                value={clip.audio.volume}
+                onChange={(e) =>
+                  updateClipAudio(selectedClipId, {
+                    volume: Number(e.target.value),
+                  })
+                }
+                className="w-full accent-teal-500"
+              />
+            </label>
+
+            <label className="flex items-center gap-2 text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={clip.audio.muted}
+                onChange={(e) =>
+                  updateClipAudio(selectedClipId, { muted: e.target.checked })
+                }
+                className="accent-teal-500"
+              />
+              Mute Clip Audio
+            </label>
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="text-zinc-400">Fade In (s)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={0.1}
+                  value={clip.audio.fadeIn}
+                  onChange={(e) =>
+                    updateClipAudio(selectedClipId, {
+                      fadeIn: Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1 text-zinc-200"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-zinc-400">Fade Out (s)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={0.1}
+                  value={clip.audio.fadeOut}
+                  onChange={(e) =>
+                    updateClipAudio(selectedClipId, {
+                      fadeOut: Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1 text-zinc-200"
+                />
+              </label>
+            </div>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+};

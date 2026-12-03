@@ -1,0 +1,219 @@
+import React, { useEffect, useState } from 'react';
+import { TopBar } from './components/layout/TopBar';
+import { MediaLibraryPanel } from './components/media/MediaLibraryPanel';
+import { PreviewMonitorPanel } from './components/preview/PreviewMonitorPanel';
+import { InspectorPanel } from './components/inspector/InspectorPanel';
+import { TimelinePanel } from './components/timeline/TimelinePanel';
+import { useProjectStore } from './store/projectStore';
+
+export const App: React.FC = () => {
+  const [timelineHeight, setTimelineHeight] = useState(290);
+  const [leftWidth, setLeftWidth] = useState(310);
+  const [rightWidth, setRightWidth] = useState(330);
+  const [verticalPreviewWidth, setVerticalPreviewWidth] = useState(440);
+
+  const setCapabilities = useProjectStore((s) => s.setCapabilities);
+  const layoutMode = useProjectStore((s) => s.layoutMode);
+  const width = useProjectStore((s) => s.project.settings.width);
+  const height = useProjectStore((s) => s.project.settings.height);
+
+  const isVerticalLayout =
+    layoutMode === 'vertical-right' ||
+    (layoutMode === 'auto' && height > width);
+
+  useEffect(() => {
+    window.manimora?.probeEnvironment().then(setCapabilities).catch(() => {});
+  }, [setCapabilities]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isInput) return;
+
+      const state = useProjectStore.getState();
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        state.setIsPlaying(!state.isPlaying);
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (state.selectedTransitionId) {
+          state.deleteTransition();
+        } else if (e.shiftKey) {
+          state.rippleDeleteClip();
+        } else {
+          state.deleteClip();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x') {
+        e.preventDefault();
+        state.cutClip();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        state.copyClip();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        state.pasteClip();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        state.duplicateClip();
+      } else if (e.altKey && e.key === '[' && state.selectedClipId) {
+        e.preventDefault();
+        state.trimClipEdgeToPlayhead(state.selectedClipId, 'start');
+      } else if (e.altKey && e.key === ']' && state.selectedClipId) {
+        e.preventDefault();
+        state.trimClipEdgeToPlayhead(state.selectedClipId, 'end');
+      } else if (e.key.toLowerCase() === 'e' && !e.ctrlKey && !e.metaKey) {
+        state.toggleClipDisabled();
+      } else if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey) {
+        state.setSnapEnabled(!state.snapEnabled);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) state.redo();
+        else state.undo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        state.redo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        state.splitClipAtPlayhead();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        window.manimora
+          ?.saveProjectDialog(state.project, state.filePath)
+          .then((res) => {
+            if (!res.canceled && res.filePath) {
+              state.markSaved(res.filePath);
+            }
+          });
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const startResize = (
+    axis: 'x-left' | 'x-right' | 'x-vpreview' | 'y-timeline',
+    e: React.MouseEvent
+  ) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const initLeft = leftWidth;
+    const initRight = rightWidth;
+    const initVPreview = verticalPreviewWidth;
+    const initTimeline = timelineHeight;
+
+    const onMove = (ev: MouseEvent) => {
+      if (axis === 'x-left') {
+        setLeftWidth(Math.min(540, Math.max(240, initLeft + (ev.clientX - startX))));
+      } else if (axis === 'x-right') {
+        setRightWidth(Math.min(520, Math.max(260, initRight - (ev.clientX - startX))));
+      } else if (axis === 'x-vpreview') {
+        setVerticalPreviewWidth(
+          Math.min(700, Math.max(320, initVPreview - (ev.clientX - startX)))
+        );
+      } else {
+        setTimelineHeight(
+          Math.min(540, Math.max(190, initTimeline - (ev.clientY - startY)))
+        );
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  return (
+    <div className="h-screen w-screen flex flex-col bg-zinc-950 text-zinc-100 overflow-hidden">
+      <TopBar />
+
+      {isVerticalLayout ? (
+        /* Filmora Vertical Docking Mode: Left/Center (Media + Inspector + Timeline) | Right Full-Height Preview */
+        <div className="flex-1 flex min-h-0">
+          <div className="flex-1 flex flex-col min-w-0 min-h-0">
+            <div className="flex-1 flex min-h-0">
+              <div style={{ width: `${leftWidth}px` }} className="shrink-0 min-h-0">
+                <MediaLibraryPanel />
+              </div>
+              <div
+                onMouseDown={(e) => startResize('x-left', e)}
+                className="w-1 bg-zinc-900 hover:bg-teal-500/60 cursor-col-resize shrink-0 transition-colors"
+              />
+              <div className="flex-1 min-w-0 min-h-0">
+                <InspectorPanel />
+              </div>
+            </div>
+
+            <div
+              onMouseDown={(e) => startResize('y-timeline', e)}
+              className="h-1 bg-zinc-900 hover:bg-teal-500/60 cursor-row-resize shrink-0 transition-colors"
+            />
+
+            <div style={{ height: `${timelineHeight}px` }} className="shrink-0 min-h-0">
+              <TimelinePanel />
+            </div>
+          </div>
+
+          <div
+            onMouseDown={(e) => startResize('x-vpreview', e)}
+            className="w-1 bg-zinc-900 hover:bg-teal-500/60 cursor-col-resize shrink-0 transition-colors"
+          />
+
+          <div
+            style={{ width: `${verticalPreviewWidth}px` }}
+            className="shrink-0 min-h-0 border-l border-zinc-800"
+          >
+            <PreviewMonitorPanel />
+          </div>
+        </div>
+      ) : (
+        /* Standard Widescreen Mode: Top (Media | Preview | Inspector) / Bottom (Timeline) */
+        <>
+          <div className="flex-1 flex min-h-0">
+            <div style={{ width: `${leftWidth}px` }} className="shrink-0 min-h-0">
+              <MediaLibraryPanel />
+            </div>
+            <div
+              onMouseDown={(e) => startResize('x-left', e)}
+              className="w-1 bg-zinc-900 hover:bg-teal-500/60 cursor-col-resize shrink-0 transition-colors"
+            />
+
+            <div className="flex-1 min-w-0 min-h-0">
+              <PreviewMonitorPanel />
+            </div>
+
+            <div
+              onMouseDown={(e) => startResize('x-right', e)}
+              className="w-1 bg-zinc-900 hover:bg-teal-500/60 cursor-col-resize shrink-0 transition-colors"
+            />
+            <div style={{ width: `${rightWidth}px` }} className="shrink-0 min-h-0">
+              <InspectorPanel />
+            </div>
+          </div>
+
+          <div
+            onMouseDown={(e) => startResize('y-timeline', e)}
+            className="h-1 bg-zinc-900 hover:bg-teal-500/60 cursor-row-resize shrink-0 transition-colors"
+          />
+
+          <div style={{ height: `${timelineHeight}px` }} className="shrink-0 min-h-0">
+            <TimelinePanel />
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
+export default App;

@@ -1,0 +1,136 @@
+import type { ContentBounds, MediaAsset, ProjectData } from './project';
+
+export interface OpenMediaResult {
+  canceled: boolean;
+  assets: MediaAsset[];
+  errors: Array<{ filePath: string; message: string }>;
+}
+
+export interface SaveProjectResult {
+  canceled: boolean;
+  filePath?: string;
+  error?: string;
+}
+
+export interface LoadProjectResult {
+  canceled: boolean;
+  filePath?: string;
+  data?: ProjectData;
+  error?: string;
+}
+
+export interface EnvironmentCapabilities {
+  ffmpegAvailable: boolean;
+  ffprobeAvailable: boolean;
+  pythonAvailable: boolean;
+  manimAvailable: boolean;
+  latexAvailable: boolean;
+  manimVersion?: string;
+  ffmpegVersion?: string;
+}
+
+export type ManimQuality = 'draft' | 'high';
+
+export interface ManimRenderRequest {
+  clipId: string;
+  code: string;
+  quality: ManimQuality;
+  width: number;
+  height: number;
+  fps: number;
+}
+
+export interface ManimFriendlyError {
+  lineNumber?: number;
+  friendlyMessage: string;
+  rawLog: string;
+}
+
+export interface ManimRenderResult {
+  success: boolean;
+  canceled?: boolean;
+  cacheKey: string;
+  outputPath?: string;
+  duration?: number;
+  contentBounds?: ContentBounds;
+  cacheHit?: boolean;
+  error?: ManimFriendlyError;
+}
+
+export interface AIGenerateRequest {
+  prompt: string;
+  apiKey?: string;
+  model?: string;
+}
+
+export interface AIFixRequest {
+  code: string;
+  errorMessage: string;
+  apiKey?: string;
+  model?: string;
+}
+
+export interface AIResult {
+  code: string;
+  usedOfflineFallback: boolean;
+  error?: string;
+}
+
+export interface ManimProgressEvent {
+  clipId: string;
+  percent: number;
+  message: string;
+}
+
+export type ExportPreset = 'draft_720p' | 'hq_1080p';
+
+export interface ExportRequest {
+  project: ProjectData;
+  outputPath: string;
+  preset: ExportPreset;
+}
+
+export interface ExportProgressEvent {
+  percent: number;
+  message: string;
+}
+
+export interface ExportResult {
+  success: boolean;
+  canceled?: boolean;
+  outputPath?: string;
+  error?: string;
+}
+
+export interface ElectronAPI {
+  openMediaDialog: () => Promise<OpenMediaResult>;
+  saveProjectDialog: (
+    data: ProjectData,
+    currentPath: string | null
+  ) => Promise<SaveProjectResult>;
+  openProjectDialog: () => Promise<LoadProjectResult>;
+  chooseExportPathDialog: (defaultName: string) => Promise<{
+    canceled: boolean;
+    filePath?: string;
+  }>;
+  probeEnvironment: () => Promise<EnvironmentCapabilities>;
+  toMediaUrl: (filePath: string) => string;
+
+  renderManimClip: (req: ManimRenderRequest) => Promise<ManimRenderResult>;
+  cancelManimRender: (clipId: string) => Promise<void>;
+  onManimProgress: (cb: (ev: ManimProgressEvent) => void) => () => void;
+
+  exportProject: (req: ExportRequest) => Promise<ExportResult>;
+  cancelExport: () => Promise<void>;
+  onExportProgress: (cb: (ev: ExportProgressEvent) => void) => () => void;
+
+  aiGenerateManim: (req: AIGenerateRequest) => Promise<AIResult>;
+  aiFixManim: (req: AIFixRequest) => Promise<AIResult>;
+  aiHasEnvKey: () => Promise<boolean>;
+}
+
+declare global {
+  interface Window {
+    manimora: ElectronAPI;
+  }
+}

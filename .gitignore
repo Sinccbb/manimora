@@ -1,0 +1,32 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+dist-electron/
+out/
+build/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Python / Manim artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+media/
+manimora-cache/
+*.webm
+*.mp4
+*.mov
+*.srt
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.vscode/
+.idea/

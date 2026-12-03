@@ -1,0 +1,50 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type {
+  AIFixRequest,
+  AIGenerateRequest,
+  ElectronAPI,
+  ExportProgressEvent,
+  ExportRequest,
+  ManimProgressEvent,
+  ManimRenderRequest,
+} from '../src/types/ipc';
+import type { ProjectData } from '../src/types/project';
+
+const api: ElectronAPI = {
+  openMediaDialog: () => ipcRenderer.invoke('media:open-dialog'),
+  saveProjectDialog: (data: ProjectData, currentPath: string | null) =>
+    ipcRenderer.invoke('project:save', { data, currentPath }),
+  openProjectDialog: () => ipcRenderer.invoke('project:open'),
+  chooseExportPathDialog: (defaultName: string) =>
+    ipcRenderer.invoke('export:choose-path', defaultName),
+  probeEnvironment: () => ipcRenderer.invoke('env:probe'),
+  toMediaUrl: (filePath: string) =>
+    `manimora-media://local/?path=${encodeURIComponent(filePath)}`,
+
+  renderManimClip: (req: ManimRenderRequest) =>
+    ipcRenderer.invoke('manim:render', req),
+  cancelManimRender: (clipId: string) =>
+    ipcRenderer.invoke('manim:cancel', clipId),
+  onManimProgress: (cb: (ev: ManimProgressEvent) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, ev: ManimProgressEvent) =>
+      cb(ev);
+    ipcRenderer.on('manim:progress', handler);
+    return () => ipcRenderer.removeListener('manim:progress', handler);
+  },
+
+  exportProject: (req: ExportRequest) => ipcRenderer.invoke('export:run', req),
+  cancelExport: () => ipcRenderer.invoke('export:cancel'),
+  onExportProgress: (cb: (ev: ExportProgressEvent) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, ev: ExportProgressEvent) =>
+      cb(ev);
+    ipcRenderer.on('export:progress', handler);
+    return () => ipcRenderer.removeListener('export:progress', handler);
+  },
+
+  aiGenerateManim: (req: AIGenerateRequest) =>
+    ipcRenderer.invoke('ai:generate', req),
+  aiFixManim: (req: AIFixRequest) => ipcRenderer.invoke('ai:fix', req),
+  aiHasEnvKey: () => ipcRenderer.invoke('ai:has-env-key'),
+};
+
+contextBridge.exposeInMainWorld('manimora', api);
