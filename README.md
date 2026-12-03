@@ -19,24 +19,6 @@ Jadi ManiMora ini jembatan di tengahnya. Klip Manim diperlakukan sebagai klip bi
 - **AI Prompt-to-Manim (Google Gemini):** Pakai Google Gemini Interactions API (default `gemini-4-hydrogen`), dengan *fallback* generator lokal kalau kamu belum memasukkan API key.
 - **Export MP4 (FFmpeg):** Gabungkan semua layer video, overlay transparan Manim, transisi, dan audio menjadi satu file `.mp4` (`720p Draft` atau `1080p HQ`).
 
-## Keyboard Shortcuts & Controls
-
-| Shortcut / Aksi | Fungsi |
-|---|---|
-| `Space` | Play / Pause preview |
-| `Ctrl + B` | Split klip di posisi playhead |
-| `Ctrl + Z` / `Ctrl + Y` | Undo / Redo |
-| `Ctrl + C` / `Ctrl + X` / `Ctrl + V` | Copy / Cut / Paste klip |
-| `Ctrl + D` | Duplicate klip |
-| `Del` / `Shift + Del` | Delete / Ripple Delete klip |
-| `Alt + [` / `Alt + ]` | Trim awal / akhir klip ke playhead |
-| `E` | Enable / Disable klip |
-| `N` | Nyalakan / matikan timeline snapping |
-| `Ctrl + S` | Simpan project (`.manimora.json`) |
-| `Ctrl + Mouse Wheel` | Zoom in / out timeline |
-| Tahan `Alt` (saat geser di Preview) | Bypass magnetic snapping sementara |
-| Klik Kanan di Timeline | Buka context menu ala Filmora |
-
 ## Persiapan & Cara Menjalankan
 
 Pastikan tool berikut sudah terpasang dan ada di `PATH`:
