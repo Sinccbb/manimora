@@ -43,6 +43,8 @@ interface ProjectStoreState {
   snapEnabled: boolean;
   playbackQuality: 'draft' | 'full';
   layoutMode: WorkspaceLayoutMode;
+  renderMode: 'auto' | 'manual';
+  autoRenderIntervalSec: number;
   selectedClipId: string | null;
   selectedTransitionId: string | null;
   selectedTrackId: string | null;
@@ -55,6 +57,9 @@ interface ProjectStoreState {
   setSnapEnabled: (enabled: boolean) => void;
   setPlaybackQuality: (quality: 'draft' | 'full') => void;
   setLayoutMode: (mode: WorkspaceLayoutMode) => void;
+  setRenderMode: (mode: 'auto' | 'manual') => void;
+  setAutoRenderIntervalSec: (seconds: number) => void;
+  updateAllScenes: () => Promise<void>;
   selectClip: (clipId: string | null) => void;
   selectTransition: (transitionId: string | null) => void;
   selectTrack: (trackId: string | null) => void;
@@ -233,6 +238,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   snapEnabled: true,
   playbackQuality: 'draft',
   layoutMode: 'auto',
+  renderMode: 'auto',
+  autoRenderIntervalSec: 2,
   selectedClipId: null,
   selectedTransitionId: null,
   selectedTrackId: null,
@@ -249,6 +256,17 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
   setPlaybackQuality: (playbackQuality) => set({ playbackQuality }),
   setLayoutMode: (layoutMode) => set({ layoutMode }),
+  setRenderMode: (renderMode) => set({ renderMode }),
+  setAutoRenderIntervalSec: (seconds) =>
+    set({
+      autoRenderIntervalSec: clamp(Math.round(seconds * 10) / 10, 0.5, 10),
+    }),
+  updateAllScenes: async () => {
+    const { renderAllDirtyManimClips } = await import(
+      '../utils/manimRenderTrigger'
+    );
+    await renderAllDirtyManimClips();
+  },
   selectClip: (selectedClipId) =>
     set((s) => ({
       selectedClipId,

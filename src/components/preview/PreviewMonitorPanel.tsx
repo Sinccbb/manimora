@@ -3,8 +3,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
+  RefreshCw,
   RotateCw,
   SkipBack,
   Sparkles,
@@ -43,11 +46,18 @@ export const PreviewMonitorPanel: React.FC = () => {
   const playheadTime = useProjectStore((s) => s.playheadTime);
   const isPlaying = useProjectStore((s) => s.isPlaying);
   const playbackQuality = useProjectStore((s) => s.playbackQuality);
+  const renderMode = useProjectStore((s) => s.renderMode);
+  const autoRenderIntervalSec = useProjectStore((s) => s.autoRenderIntervalSec);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
 
   const setPlayheadTime = useProjectStore((s) => s.setPlayheadTime);
   const setIsPlaying = useProjectStore((s) => s.setIsPlaying);
   const setPlaybackQuality = useProjectStore((s) => s.setPlaybackQuality);
+  const setRenderMode = useProjectStore((s) => s.setRenderMode);
+  const setAutoRenderIntervalSec = useProjectStore(
+    (s) => s.setAutoRenderIntervalSec
+  );
+  const updateAllScenes = useProjectStore((s) => s.updateAllScenes);
   const selectClip = useProjectStore((s) => s.selectClip);
   const pushHistory = useProjectStore((s) => s.pushHistory);
   const updateClipTransform = useProjectStore((s) => s.updateClipTransform);
@@ -60,6 +70,16 @@ export const PreviewMonitorPanel: React.FC = () => {
   const textElRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [activeGuides, setActiveGuides] = useState<SnapGuide[]>([]);
   const [editingTextClipId, setEditingTextClipId] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFullscreen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isFullscreen]);
   const [measuredTextBounds, setMeasuredTextBounds] = useState<
     Record<string, ContentBounds>
   >({});
@@ -390,32 +410,106 @@ export const PreviewMonitorPanel: React.FC = () => {
   }, [activeVisualClips, project.settings.width, project.settings.height]);
 
   return (
-    <section className="h-full bg-zinc-950 flex flex-col min-w-0 select-none">
-      <div className="h-8 px-3 border-b border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400 shrink-0">
-        <span>
+    <section
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 bg-black flex flex-col select-none'
+          : 'h-full bg-zinc-950 flex flex-col min-w-0 select-none'
+      }
+    >
+      <div className="h-8 px-3 border-b border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400 shrink-0 gap-2">
+        <span className="truncate">
           Preview ({project.settings.width}×{project.settings.height} @{' '}
           {project.settings.fps}fps)
         </span>
-        <div className="flex items-center gap-1 bg-zinc-900 p-0.5 rounded border border-zinc-800">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Auto | Manual Render Mode */}
+          <div className="flex items-center gap-0.5 bg-zinc-900 p-0.5 rounded border border-zinc-800">
+            <button
+              onClick={() => setRenderMode('auto')}
+              className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
+                renderMode === 'auto'
+                  ? 'bg-teal-600 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Auto
+            </button>
+            <button
+              onClick={() => setRenderMode('manual')}
+              className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
+                renderMode === 'manual'
+                  ? 'bg-amber-600 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Manual
+            </button>
+          </div>
+
+          {renderMode === 'auto' ? (
+            <label
+              className="flex items-center gap-1 text-[11px] text-zinc-400 bg-zinc-900 px-1.5 py-0.5 rounded border border-zinc-800"
+              title="Auto-render interval (seconds)"
+            >
+              <input
+                type="number"
+                min={0.5}
+                max={10}
+                step={0.5}
+                value={autoRenderIntervalSec}
+                onChange={(e) =>
+                  setAutoRenderIntervalSec(Number(e.target.value) || 2)
+                }
+                className="w-10 bg-zinc-950 border border-zinc-700 rounded px-1 text-[11px] text-zinc-200 text-center"
+              />
+              <span>s</span>
+            </label>
+          ) : (
+            <button
+              onClick={() => updateAllScenes()}
+              title="Render all pending Manim scenes"
+              className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[11px] font-medium flex items-center gap-1"
+            >
+              <RefreshCw className="w-3 h-3" />
+              Update All Scene
+            </button>
+          )}
+
+          {/* Draft | Full */}
+          <div className="flex items-center gap-0.5 bg-zinc-900 p-0.5 rounded border border-zinc-800">
+            <button
+              onClick={() => setPlaybackQuality('draft')}
+              className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
+                playbackQuality === 'draft'
+                  ? 'bg-zinc-700 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Draft
+            </button>
+            <button
+              onClick={() => setPlaybackQuality('full')}
+              className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
+                playbackQuality === 'full'
+                  ? 'bg-teal-600 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Full
+            </button>
+          </div>
+
           <button
-            onClick={() => setPlaybackQuality('draft')}
-            className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
-              playbackQuality === 'draft'
-                ? 'bg-zinc-700 text-white'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
+            onClick={() => setIsFullscreen(!isFullscreen)}
+            title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Full Screen Preview'}
+            className="p-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300"
           >
-            Draft
-          </button>
-          <button
-            onClick={() => setPlaybackQuality('full')}
-            className={`px-2 py-0.5 rounded text-[11px] transition-colors ${
-              playbackQuality === 'full'
-                ? 'bg-teal-600 text-white'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            Full
+            {isFullscreen ? (
+              <Minimize2 className="w-3.5 h-3.5" />
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5" />
+            )}
           </button>
         </div>
       </div>
@@ -839,6 +933,26 @@ export const PreviewMonitorPanel: React.FC = () => {
           {formatTimecode(project.settings.duration, project.settings.fps)}
         </span>
       </div>
+
+      {isFullscreen && (
+        <div className="px-4 py-2 bg-zinc-900 border-t border-zinc-800 flex items-center gap-3 shrink-0">
+          <input
+            type="range"
+            min={0}
+            max={project.settings.duration}
+            step={0.02}
+            value={playheadTime}
+            onChange={(e) => setPlayheadTime(Number(e.target.value))}
+            className="flex-1 accent-teal-500"
+          />
+          <button
+            onClick={() => setIsFullscreen(false)}
+            className="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200"
+          >
+            Exit Fullscreen (Esc)
+          </button>
+        </div>
+      )}
     </section>
   );
 };

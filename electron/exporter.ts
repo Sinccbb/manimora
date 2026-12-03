@@ -1,6 +1,18 @@
+import { app } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { ExportRequest, ExportResult } from '../src/types/ipc';
 import type { TimelineClip } from '../src/types/project';
+
+function resolveAssetFilePath(filePath: string): string {
+  if (filePath.startsWith('stock/') || filePath.startsWith('audio/')) {
+    const pubPath = path.join(app.getAppPath(), 'public', filePath);
+    if (fs.existsSync(pubPath)) return pubPath;
+    return path.join(app.getAppPath(), 'dist', filePath);
+  }
+  return filePath;
+}
 
 let activeExport: { proc: ChildProcess; canceled: boolean } | null = null;
 
@@ -99,7 +111,7 @@ export async function exportProjectToMp4(
     const filePath =
       clip.kind === 'manim'
         ? clip.manim!.outputPath!
-        : project.assets[clip.assetId!]!.filePath;
+        : resolveAssetFilePath(project.assets[clip.assetId!]!.filePath);
 
     if (clip.kind === 'image') {
       args.push('-loop', '1', '-t', clip.duration.toFixed(3), '-i', filePath);
@@ -206,7 +218,7 @@ export async function exportProjectToMp4(
   const audioLabels: string[] = [];
   for (let i = 0; i < audioClips.length; i++) {
     const clip = audioClips[i];
-    const filePath = project.assets[clip.assetId!]!.filePath;
+    const filePath = resolveAssetFilePath(project.assets[clip.assetId!]!.filePath);
     args.push('-i', filePath);
 
     const aLabel = `aprep${i}`;

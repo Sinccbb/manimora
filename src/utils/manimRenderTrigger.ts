@@ -70,3 +70,30 @@ export function scheduleManimAutoRender(
 
   debounceTimers.set(clipId, timer);
 }
+
+let batchRunning = false;
+
+export async function renderAllDirtyManimClips(): Promise<void> {
+  if (batchRunning) return;
+  batchRunning = true;
+  try {
+    const state = useProjectStore.getState();
+    const dirtyIds = Object.values(state.project.clips)
+      .filter(
+        (c) =>
+          c.kind === 'manim' &&
+          c.manim &&
+          (!c.manim.outputPath ||
+            c.manim.renderStatus === 'idle' ||
+            c.manim.renderStatus === 'error')
+      )
+      .sort((a, b) => a.startTime - b.startTime)
+      .map((c) => c.id);
+
+    for (const id of dirtyIds) {
+      await triggerManimRenderNow(id, 'draft');
+    }
+  } finally {
+    batchRunning = false;
+  }
+}

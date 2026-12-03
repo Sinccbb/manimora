@@ -19,7 +19,9 @@ const api: ElectronAPI = {
     ipcRenderer.invoke('export:choose-path', defaultName),
   probeEnvironment: () => ipcRenderer.invoke('env:probe'),
   toMediaUrl: (filePath: string) =>
-    `manimora-media://local/?path=${encodeURIComponent(filePath)}`,
+    filePath.startsWith('stock/') || filePath.startsWith('audio/')
+      ? `./${filePath}`
+      : `manimora-media://local/?path=${encodeURIComponent(filePath)}`,
 
   renderManimClip: (req: ManimRenderRequest) =>
     ipcRenderer.invoke('manim:render', req),
