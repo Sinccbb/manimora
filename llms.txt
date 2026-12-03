@@ -1,0 +1,13 @@
+# ManiMora
+
+> ManiMora is an open-source, Filmora-style multi-track video editor integrated directly with Manim Community Edition (ManimCE). It provides a beginner-friendly GUI for creating mathematical animations without writing Python code from scratch.
+
+## Key Capabilities
+- **No-Code Math Animation (Easy Form):** Generate step-by-step equation morphs, dynamic function plotters, and charts via simple input forms.
+- **Multi-Track Video Timeline:** Drag, split, keyframe, and overlay transparent Manim clips on top of screen recordings or audio tracks.
+- **Two-Way Live Code Sync:** Edit generated Python/Manim code directly with real-time preview caching and AI error fixing.
+- **AI Prompt-to-Manim:** Built-in Google Gemini integration to generate Manim scenes from text prompts.
+- **Vertical & Horizontal Layouts:** Native support for 16:9, 3:4, and 9:16 (TikTok/Reels/Shorts) aspect ratios.
+
+## Links
+- GitHub Repository: https://github.com/Sinccbb/manimora
