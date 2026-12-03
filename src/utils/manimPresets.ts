@@ -127,6 +127,59 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
     ],
   },
   {
+    id: 'dynamic_variable',
+    title: 'Dynamic Independent Variable',
+    subtitle: 'Animate a variable sweeping across a range [a, b] while a dependent formula updates live',
+    badge: 'Tracker',
+    accentGradient: 'from-cyan-500/20 to-teal-500/10 border-cyan-500/40',
+    defaultParams: {
+      indepVar: 'n',
+      depVar: 'y',
+      expression: '(1 + 1/n)**n',
+      headerLatex: 'y = \\left(1 + \\frac{1}{n}\\right)^n',
+      rangeMin: 1,
+      rangeMax: 100,
+      duration: 4.0,
+      indepDecimals: 0,
+      depDecimals: 4,
+      curve: 'smooth',
+      displayMode: 'formula_values',
+      accentColor: '#2dd4bf',
+    },
+    fields: [
+      { key: 'indepVar', label: 'Independent Variable', type: 'text', placeholder: 'n' },
+      { key: 'depVar', label: 'Dependent Variable', type: 'text', placeholder: 'y' },
+      { key: 'expression', label: 'Formula Expression (Python math)', type: 'text', placeholder: '(1 + 1/n)**n' },
+      { key: 'headerLatex', label: 'Header LaTeX Formula (optional)', type: 'text', placeholder: 'y = \\left(1 + \\frac{1}{n}\\right)^n' },
+      { key: 'rangeMin', label: 'Range Start (a)', type: 'number', step: 1 },
+      { key: 'rangeMax', label: 'Range End (b)', type: 'number', step: 1 },
+      { key: 'duration', label: 'Animation Duration (s)', type: 'number', min: 0.8, max: 60, step: 0.5 },
+      {
+        key: 'curve',
+        label: 'Sweep Curve',
+        type: 'select',
+        options: [
+          { label: 'Smooth (Ease In-Out)', value: 'smooth' },
+          { label: 'Linear', value: 'linear' },
+          { label: 'Fast End / Exponential', value: 'rush_into' },
+        ],
+      },
+      { key: 'indepDecimals', label: 'Independent Decimals (0-4)', type: 'number', min: 0, max: 4, step: 1 },
+      { key: 'depDecimals', label: 'Dependent Decimals (0-6)', type: 'number', min: 0, max: 6, step: 1 },
+      {
+        key: 'displayMode',
+        label: 'Display Mode',
+        type: 'select',
+        options: [
+          { label: 'Formula + Live Values', value: 'formula_values' },
+          { label: 'Live Substitution', value: 'live_sub' },
+          { label: 'Counter Only (n -> y)', value: 'counter_only' },
+        ],
+      },
+      { key: 'accentColor', label: 'Accent Color', type: 'color' },
+    ],
+  },
+  {
     id: 'ai_magic',
     title: 'Custom AI Magic',
     subtitle: 'Describe any math animation in plain English or Indonesian',
@@ -450,6 +503,96 @@ class ManiMoraScene(Scene):
 ${decls.join('\n')}
 
 ${plays.join('\n')}
+`;
+  }
+
+  if (presetId === 'dynamic_variable') {
+    const rawIndep = String(params.indepVar || 'n').replace(/[^a-zA-Z0-9_]/g, '') || 'n';
+    const indepVar = /^[a-zA-Z_]/.test(rawIndep) ? rawIndep : 'n';
+    const depVar = String(params.depVar || 'y').trim() || 'y';
+    const expr = String(params.expression || '(1 + 1/n)**n').trim() || '(1 + 1/n)**n';
+    const headerLatex = String(params.headerLatex ?? '').trim();
+    const rangeMin = Number(params.rangeMin ?? 1);
+    const rangeMax = Number(params.rangeMax ?? 100);
+    const totalDur = Math.max(0.8, Number(params.duration ?? 4.0));
+    const holdTime = Math.min(0.8, totalDur * 0.2);
+    const sweepRt = Math.max(0.4, totalDur - holdTime);
+    const indepDec = Math.min(4, Math.max(0, Math.round(Number(params.indepDecimals ?? 0))));
+    const depDec = Math.min(6, Math.max(0, Math.round(Number(params.depDecimals ?? 4))));
+    const curve = ['linear', 'smooth', 'rush_into'].includes(String(params.curve))
+      ? String(params.curve)
+      : 'smooth';
+    const displayMode = String(params.displayMode || 'formula_values');
+    const accent = safeColor(params.accentColor, '#2dd4bf');
+
+    return `${CREATOR_HEADER}import math
+
+
+def safe_fit(mob):
+    mob.scale(SKALA_UNIVERSAL)
+    if mob.width > config.frame_width * 0.85:
+        mob.scale_to_fit_width(config.frame_width * 0.85)
+    return mob
+
+
+def eval_dep(val):
+    ns = {
+        "sin": math.sin,
+        "cos": math.cos,
+        "tan": math.tan,
+        "exp": math.exp,
+        "log": math.log,
+        "sqrt": math.sqrt,
+        "pi": math.pi,
+        "e": math.e,
+        "abs": abs,
+        "${indepVar}": val,
+    }
+    try:
+        res = eval(${pyLit(expr)}, {"__builtins__": {}}, ns)
+        return float(res)
+    except (ZeroDivisionError, ValueError, OverflowError):
+        try:
+            ns["${indepVar}"] = val + 1e-9
+            res = eval(${pyLit(expr)}, {"__builtins__": {}}, ns)
+            return float(res)
+        except Exception:
+            return 0.0
+
+
+class ManiMoraScene(Scene):
+    def construct(self):
+        add_optional_bg(self)
+        tracker = ValueTracker(${rangeMin})
+${
+  headerLatex && displayMode !== 'counter_only'
+    ? `        header = safe_fit(MathTex(${pyLit(headerLatex)}, font_size=46, color=WHITE)).to_edge(UP, buff=0.6)
+        self.add(header)`
+    : ''
+}
+
+        def build_readout():
+            v = tracker.get_value()
+            d = eval_dep(v)
+            v_str = f"{v:.${indepDec}f}"
+            d_str = f"{d:.${depDec}f}"
+${
+  displayMode === 'live_sub'
+    ? `            lbl = MathTex(f"${indepVar} = {v_str}", r"\\quad\\Rightarrow\\quad", f"${depVar} = {d_str}", font_size=44, color="${accent}")`
+    : displayMode === 'counter_only'
+      ? `            t1 = MathTex(f"${indepVar} = {v_str}", font_size=52, color=WHITE)
+            t2 = MathTex(f"${depVar} = {d_str}", font_size=56, color="${accent}")
+            lbl = VGroup(t1, t2).arrange(DOWN, buff=0.4)`
+      : `            t1 = MathTex(f"${indepVar} = {v_str}", font_size=48, color=WHITE)
+            t2 = MathTex(f"${depVar} = {d_str}", font_size=54, color="${accent}")
+            lbl = VGroup(t1, t2).arrange(DOWN, buff=0.35).shift(DOWN * 0.35)`
+}
+            return safe_fit(lbl)
+
+        readout = always_redraw(build_readout)
+        self.add(readout)
+        self.play(tracker.animate.set_value(${rangeMax}), run_time=${sweepRt.toFixed(2)}, rate_func=${curve})
+        self.wait(${holdTime.toFixed(2)})
 `;
   }
 

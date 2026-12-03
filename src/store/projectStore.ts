@@ -508,7 +508,10 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
           kind: 'manim',
           name: preset.title,
           startTime: s.playheadTime,
-          duration: 5,
+          duration:
+            preset.id === 'dynamic_variable'
+              ? Math.max(0.8, Number(preset.defaultParams.duration ?? 4.0))
+              : 5,
           sourceIn: 0,
           speed: 1,
           transform: createDefaultTransform(),

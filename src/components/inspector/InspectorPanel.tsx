@@ -288,6 +288,11 @@ export const InspectorPanel: React.FC = () => {
       params: nextParams,
       code: nextCode,
     });
+    if (clip.manim.presetId === 'dynamic_variable' && key === 'duration') {
+      useProjectStore
+        .getState()
+        .setClipDuration(selectedClipId, Math.max(0.8, Number(value) || 4.0));
+    }
     scheduleManimAutoRender(selectedClipId, 1200);
   };
 
