@@ -71,6 +71,27 @@ export const PreviewMonitorPanel: React.FC = () => {
   const [activeGuides, setActiveGuides] = useState<SnapGuide[]>([]);
   const [editingTextClipId, setEditingTextClipId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      setStageSize({ width: el.clientWidth, height: el.clientHeight });
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isFullscreen, project.settings.width, project.settings.height]);
+
+  const displayScale =
+    stageSize.width > 0 && project.settings.width > 0
+      ? stageSize.width / project.settings.width
+      : 1;
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -158,7 +179,7 @@ export const PreviewMonitorPanel: React.FC = () => {
 
       const localTime = Math.max(0, playheadTime - clip.startTime);
       const targetTime = clip.sourceIn + localTime * clip.speed;
-      if (Math.abs(el.currentTime - targetTime) > 0.12) {
+      if (Math.abs(el.currentTime - targetTime) > 0.08) {
         el.currentTime = Math.max(0, targetTime);
       }
 
@@ -188,7 +209,7 @@ export const PreviewMonitorPanel: React.FC = () => {
 
       const localTime = Math.max(0, playheadTime - clip.startTime);
       const targetTime = clip.sourceIn + localTime * clip.speed;
-      if (Math.abs(el.currentTime - targetTime) > 0.12) {
+      if (Math.abs(el.currentTime - targetTime) > 0.08) {
         el.currentTime = Math.max(0, targetTime);
       }
       el.muted = trackMuted || clip.audio.muted;
@@ -211,10 +232,20 @@ export const PreviewMonitorPanel: React.FC = () => {
     const initY = clip.transform.y;
     let pushed = false;
 
-    const stageW = stageRef.current?.clientWidth ?? 400;
-    const stageH = stageRef.current?.clientHeight ?? 400;
+    const stageW = stageRef.current?.clientWidth || 400;
+    const stageH = stageRef.current?.clientHeight || 400;
+    const scaleNow = stageW / (project.settings.width || 1080);
 
-    // Collect magnetic snap targets in stage-center coordinates
+    const bounds =
+      clip.kind === 'text' && measuredTextBounds[clip.id]
+        ? measuredTextBounds[clip.id]
+        : getClipTightBounds(clip);
+    const contentOffsetDomX =
+      (bounds.x + bounds.width / 2 - 0.5) * stageW * clip.transform.scaleX;
+    const contentOffsetDomY =
+      (bounds.y + bounds.height / 2 - 0.5) * stageH * clip.transform.scaleY;
+
+    // Collect magnetic snap targets in stage-center DOM coordinates
     const xTargets: Array<{ val: number; color: 'teal' | 'magenta' }> = [
       { val: 0, color: 'teal' },
       { val: -stageW / 6, color: 'magenta' },
@@ -232,8 +263,18 @@ export const PreviewMonitorPanel: React.FC = () => {
 
     for (const other of activeVisualClips) {
       if (other.id === clip.id) continue;
-      xTargets.push({ val: other.transform.x, color: 'magenta' });
-      yTargets.push({ val: other.transform.y, color: 'magenta' });
+      const ob =
+        other.kind === 'text' && measuredTextBounds[other.id]
+          ? measuredTextBounds[other.id]
+          : getClipTightBounds(other);
+      const oDomX =
+        other.transform.x * scaleNow +
+        (ob.x + ob.width / 2 - 0.5) * stageW * other.transform.scaleX;
+      const oDomY =
+        other.transform.y * scaleNow +
+        (ob.y + ob.height / 2 - 0.5) * stageH * other.transform.scaleY;
+      xTargets.push({ val: oDomX, color: 'magenta' });
+      yTargets.push({ val: oDomY, color: 'magenta' });
     }
 
     const onMove = (ev: MouseEvent) => {
@@ -245,21 +286,25 @@ export const PreviewMonitorPanel: React.FC = () => {
       }
       if (!pushed) return;
 
-      let nextX = Math.round(initX + dx);
-      let nextY = Math.round(initY + dy);
+      let candidateProjX = initX + dx / scaleNow;
+      let candidateProjY = initY + dy / scaleNow;
+      let visualDomX = candidateProjX * scaleNow + contentOffsetDomX;
+      let visualDomY = candidateProjY * scaleNow + contentOffsetDomY;
       const guides: SnapGuide[] = [];
 
       if (!ev.altKey) {
         for (const xt of xTargets) {
-          if (Math.abs(nextX - xt.val) <= SNAP_THRESHOLD_PX) {
-            nextX = Math.round(xt.val);
+          if (Math.abs(visualDomX - xt.val) <= SNAP_THRESHOLD_PX) {
+            visualDomX = xt.val;
+            candidateProjX = (visualDomX - contentOffsetDomX) / scaleNow;
             guides.push({ axis: 'x', offsetPx: xt.val, color: xt.color });
             break;
           }
         }
         for (const yt of yTargets) {
-          if (Math.abs(nextY - yt.val) <= SNAP_THRESHOLD_PX) {
-            nextY = Math.round(yt.val);
+          if (Math.abs(visualDomY - yt.val) <= SNAP_THRESHOLD_PX) {
+            visualDomY = yt.val;
+            candidateProjY = (visualDomY - contentOffsetDomY) / scaleNow;
             guides.push({ axis: 'y', offsetPx: yt.val, color: yt.color });
             break;
           }
@@ -267,7 +312,11 @@ export const PreviewMonitorPanel: React.FC = () => {
       }
 
       setActiveGuides(guides);
-      updateClipTransform(clip.id, { x: nextX, y: nextY }, false);
+      updateClipTransform(
+        clip.id,
+        { x: Math.round(candidateProjX), y: Math.round(candidateProjY) },
+        false
+      );
     };
 
     const onUp = () => {
@@ -343,8 +392,10 @@ export const PreviewMonitorPanel: React.FC = () => {
     selectClip(clip.id);
     const stageRect = stageRef.current?.getBoundingClientRect();
     if (!stageRect) return;
-    const cx = stageRect.left + stageRect.width / 2 + clip.transform.x;
-    const cy = stageRect.top + stageRect.height / 2 + clip.transform.y;
+    const cx =
+      stageRect.left + stageRect.width / 2 + clip.transform.x * displayScale;
+    const cy =
+      stageRect.top + stageRect.height / 2 + clip.transform.y * displayScale;
     let pushed = false;
 
     const onMove = (ev: MouseEvent) => {
@@ -632,7 +683,8 @@ export const PreviewMonitorPanel: React.FC = () => {
                 }
 
                 const transformStyle: React.CSSProperties = {
-                  transform: `translate(${t.x + trTx}px, ${t.y + trTy}px) scale(${t.scaleX * trScale}, ${t.scaleY * trScale}) rotate(${t.rotation}deg)`,
+                  transform: `translate(${t.x * displayScale + trTx}px, ${t.y * displayScale + trTy}px) scale(${t.scaleX * trScale}, ${t.scaleY * trScale}) rotate(${t.rotation}deg)`,
+                  transformOrigin: 'center center',
                   opacity: t.opacity * trOpacity,
                   filter:
                     trBlur > 0.2 ? `blur(${trBlur.toFixed(1)}px)` : undefined,

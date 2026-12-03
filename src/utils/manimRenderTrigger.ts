@@ -2,12 +2,22 @@ import { useProjectStore } from '../store/projectStore';
 import type { ManimQuality } from '../types/ipc';
 
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const renderGeneration = new Map<string, number>();
 
 export async function triggerManimRenderNow(
   clipId: string,
   quality: ManimQuality = 'draft'
 ): Promise<void> {
   if (!window.manimora) return;
+  const existing = debounceTimers.get(clipId);
+  if (existing) {
+    clearTimeout(existing);
+    debounceTimers.delete(clipId);
+  }
+
+  const gen = (renderGeneration.get(clipId) ?? 0) + 1;
+  renderGeneration.set(clipId, gen);
+
   const state = useProjectStore.getState();
   const clip = state.project.clips[clipId];
   if (!clip || !clip.manim) return;
@@ -28,7 +38,7 @@ export async function triggerManimRenderNow(
     fps: state.project.settings.fps,
   });
 
-  if (res.canceled) return;
+  if (res.canceled || renderGeneration.get(clipId) !== gen) return;
 
   const latest = useProjectStore.getState();
   if (!latest.project.clips[clipId]) return;
@@ -58,10 +68,16 @@ export async function triggerManimRenderNow(
 
 export function scheduleManimAutoRender(
   clipId: string,
-  delayMs = 1200
+  explicitDelayMs?: number
 ): void {
   const existing = debounceTimers.get(clipId);
   if (existing) clearTimeout(existing);
+
+  const state = useProjectStore.getState();
+  if (state.renderMode === 'manual') return;
+
+  const delayMs =
+    explicitDelayMs ?? Math.round((state.autoRenderIntervalSec || 2) * 1000);
 
   const timer = setTimeout(() => {
     debounceTimers.delete(clipId);

@@ -71,6 +71,9 @@ export const App: React.FC = () => {
         state.toggleClipDisabled();
       } else if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey) {
         state.setSnapEnabled(!state.snapEnabled);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 'Home') {
+        e.preventDefault();
+        state.centerClipOnCanvas();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) state.redo();

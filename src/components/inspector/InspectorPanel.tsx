@@ -97,6 +97,8 @@ export const InspectorPanel: React.FC = () => {
   );
 
   const updateClipTransform = useProjectStore((s) => s.updateClipTransform);
+  const centerClipOnCanvas = useProjectStore((s) => s.centerClipOnCanvas);
+  const resetClipTransform = useProjectStore((s) => s.resetClipTransform);
   const updateClipAudio = useProjectStore((s) => s.updateClipAudio);
   const updateClipTextOverlay = useProjectStore((s) => s.updateClipTextOverlay);
   const updateManimConfig = useProjectStore((s) => s.updateManimConfig);
@@ -1149,6 +1151,24 @@ export const InspectorPanel: React.FC = () => {
         {/* TRANSFORM TAB */}
         {activeTab === 'transform' && (
           <div className="space-y-3 text-xs">
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => centerClipOnCanvas(selectedClipId)}
+                title="Center visual content on canvas (Ctrl+Home)"
+                className="flex-1 py-1.5 px-2 rounded bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/40 text-teal-300 text-[11px] font-medium"
+              >
+                Center Object
+              </button>
+              <button
+                type="button"
+                onClick={() => resetClipTransform(selectedClipId)}
+                className="py-1.5 px-2.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]"
+              >
+                Reset
+              </button>
+            </div>
+
             <div className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded px-2.5 py-1.5">
               <span className="text-zinc-400 text-[11px]">Keyframe Easing</span>
               <select

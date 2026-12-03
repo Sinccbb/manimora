@@ -346,26 +346,35 @@ ${animLines.join('\n')}
   if (presetId === 'function_plot') {
     const expr = String(params.expression || 'x**2').trim() || 'x**2';
     const label = String(params.label || 'y = x^2');
-    const xMin = Number(params.xMin ?? -3);
-    const xMax = Number(params.xMax ?? 3);
+    const rawXMin = Number(params.xMin ?? -3);
+    const rawXMax = Number(params.xMax ?? 3);
+    const xMin = Number.isFinite(rawXMin) ? rawXMin : -3;
+    const xMax = Number.isFinite(rawXMax) && rawXMax > xMin ? rawXMax : xMin + 2;
     const color = safeColor(params.lineColor, '#38bdf8');
     const showDot = Boolean(params.showTangent);
 
     return `${CREATOR_HEADER}import numpy as np
 
 
+def safe_fit(mob):
+    mob.scale(SKALA_UNIVERSAL)
+    if mob.width > config.frame_width * 0.85:
+        mob.scale_to_fit_width(config.frame_width * 0.85)
+    return mob
+
+
 class ManiMoraScene(Scene):
     def construct(self):
         add_optional_bg(self)
-        axes = Axes(
+        axes = safe_fit(Axes(
             x_range=[${xMin}, ${xMax}, 1],
             y_range=[-2, 10, 2],
             x_length=6.5,
             y_length=4.5,
             tips=False,
-        ).set_color(GREY_B).scale(SKALA_UNIVERSAL)
+        ).set_color(GREY_B))
         graph = axes.plot(lambda x: ${expr}, color="${color}", stroke_width=5)
-        eq_label = MathTex(${pyLit(label)}, color="${color}").scale(SKALA_UNIVERSAL).next_to(axes, UP, buff=0.2)
+        eq_label = safe_fit(MathTex(${pyLit(label)}, color="${color}")).next_to(axes, UP, buff=0.2)
 
         self.play(Create(axes), run_time=0.9)
         self.play(Create(graph), Write(eq_label), run_time=1.4)

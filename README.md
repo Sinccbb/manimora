@@ -37,6 +37,7 @@ Jadi ManiMora ini jembatan di tengahnya. Klip Manim diperlakukan sebagai klip bi
 | `E` | Enable / Disable klip |
 | `N` | Nyalakan / matikan timeline snapping |
 | `Ctrl + S` | Simpan project (`.manimora.json`) |
+| `Ctrl + Home` | Pusatkan objek terpilih tepat ke tengah kanvas |
 | `Ctrl + Mouse Wheel` | Zoom in / out timeline |
 | Tahan `Alt` (saat geser di Preview) | Bypass magnetic snapping sementara |
 | Klik Kanan di Timeline | Buka context menu ala Filmora |

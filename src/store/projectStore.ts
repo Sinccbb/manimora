@@ -156,6 +156,8 @@ interface ProjectStoreState {
     patch: Partial<TransformState>,
     recordHistory?: boolean
   ) => void;
+  centerClipOnCanvas: (clipId?: string) => void;
+  resetClipTransform: (clipId?: string) => void;
   updateClipAudio: (clipId: string, patch: Partial<AudioState>) => void;
   updateClipTextOverlay: (
     clipId: string,
@@ -1345,6 +1347,58 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         recordHistory
       )
     ),
+
+  centerClipOnCanvas: (explicitId) =>
+    set((s) => {
+      const targetId = explicitId ?? s.selectedClipId;
+      if (!targetId) return {};
+      return withHistory(s, (proj) => {
+        const clip = proj.clips[targetId];
+        if (!clip) return proj;
+        const b =
+          clip.kind === 'manim' && clip.manim?.contentBounds
+            ? clip.manim.contentBounds
+            : { x: 0, y: 0, width: 1, height: 1 };
+        const cx = b.x + b.width / 2;
+        const cy = b.y + b.height / 2;
+        const nextX = Math.round(
+          -(cx - 0.5) * proj.settings.width * clip.transform.scaleX
+        );
+        const nextY = Math.round(
+          -(cy - 0.5) * proj.settings.height * clip.transform.scaleY
+        );
+        return {
+          ...proj,
+          clips: {
+            ...proj.clips,
+            [targetId]: {
+              ...clip,
+              transform: { ...clip.transform, x: nextX, y: nextY },
+            },
+          },
+        };
+      });
+    }),
+
+  resetClipTransform: (explicitId) =>
+    set((s) => {
+      const targetId = explicitId ?? s.selectedClipId;
+      if (!targetId) return {};
+      return withHistory(s, (proj) => {
+        const clip = proj.clips[targetId];
+        if (!clip) return proj;
+        return {
+          ...proj,
+          clips: {
+            ...proj.clips,
+            [targetId]: {
+              ...clip,
+              transform: createDefaultTransform(),
+            },
+          },
+        };
+      });
+    }),
 
   updateClipAudio: (clipId, patch) =>
     set((s) =>
