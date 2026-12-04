@@ -24,6 +24,12 @@ export interface ManimPresetDefinition {
   fields: PresetField[];
 }
 
+const TIMING_FIELDS: PresetField[] = [
+  { key: 'inDuration', label: 'Animasi In (s)', type: 'number', min: 0.1, max: 30, step: 0.1 },
+  { key: 'holdDuration', label: 'Scene Muncul / Hold (s)', type: 'number', min: 0, max: 60, step: 0.2 },
+  { key: 'outDuration', label: 'Animasi Out (s)', type: 'number', min: 0, max: 30, step: 0.1 },
+];
+
 export const MANIM_PRESETS: ManimPresetDefinition[] = [
   {
     id: 'equation_morph',
@@ -38,10 +44,14 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
       baseColor: '#ffffff',
       accentColor: '#2dd4bf',
       speed: 1,
+      inDuration: 0.8,
+      holdDuration: 1.5,
+      outDuration: 0.6,
     },
     fields: [
       { key: 'baseColor', label: 'Base Text Color', type: 'color' },
       { key: 'speed', label: 'Animation Speed', type: 'number', min: 0.5, max: 3, step: 0.25 },
+      ...TIMING_FIELDS,
     ],
   },
   {
@@ -57,6 +67,9 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
       xMax: 3,
       lineColor: '#38bdf8',
       showTangent: false,
+      inDuration: 1.4,
+      holdDuration: 1.6,
+      outDuration: 0.6,
     },
     fields: [
       { key: 'expression', label: 'Python Math Expression (in x)', type: 'text', placeholder: 'x**2 or np.sin(x)' },
@@ -65,6 +78,7 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
       { key: 'xMax', label: 'X Max', type: 'number', min: 1, max: 10, step: 1 },
       { key: 'lineColor', label: 'Curve Color', type: 'color' },
       { key: 'showTangent', label: 'Show Moving Dot', type: 'boolean' },
+      ...TIMING_FIELDS,
     ],
   },
   {
@@ -79,6 +93,9 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
       values: '20, 45, 35, 70',
       chartType: 'bar',
       accentColor: '#fbbf24',
+      inDuration: 1.5,
+      holdDuration: 1.5,
+      outDuration: 0.6,
     },
     fields: [
       { key: 'title', label: 'Chart Title', type: 'text' },
@@ -94,6 +111,7 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
         ],
       },
       { key: 'accentColor', label: 'Accent Color', type: 'color' },
+      ...TIMING_FIELDS,
     ],
   },
   {
@@ -107,6 +125,9 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
       formula: 'a^2 + b^2 = c^2',
       boxColor: '#a78bfa',
       style: 'none',
+      inDuration: 1.0,
+      holdDuration: 1.5,
+      outDuration: 0.6,
     },
     fields: [
       { key: 'title', label: 'Title Text (optional)', type: 'text', placeholder: 'Leave blank to center formula' },
@@ -124,6 +145,7 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
         ],
       },
       { key: 'boxColor', label: 'Highlight / Box Color', type: 'color' },
+      ...TIMING_FIELDS,
     ],
   },
   {
@@ -139,7 +161,9 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
       headerLatex: 'y = \\left(1 + \\frac{1}{n}\\right)^n',
       rangeMin: 1,
       rangeMax: 100,
-      duration: 4.0,
+      inDuration: 3.0,
+      holdDuration: 1.0,
+      outDuration: 0.5,
       indepDecimals: 0,
       depDecimals: 4,
       curve: 'smooth',
@@ -153,7 +177,7 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
       { key: 'headerLatex', label: 'Header LaTeX Formula (optional)', type: 'text', placeholder: 'y = \\left(1 + \\frac{1}{n}\\right)^n' },
       { key: 'rangeMin', label: 'Range Start (a)', type: 'number', step: 1 },
       { key: 'rangeMax', label: 'Range End (b)', type: 'number', step: 1 },
-      { key: 'duration', label: 'Animation Duration (s)', type: 'number', min: 0.8, max: 60, step: 0.5 },
+      ...TIMING_FIELDS,
       {
         key: 'curve',
         label: 'Sweep Curve',
@@ -178,6 +202,19 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
       },
       { key: 'accentColor', label: 'Accent Color', type: 'color' },
     ],
+  },
+  {
+    id: 'blank_scene',
+    title: 'Blank Scene',
+    subtitle: 'Empty canvas ready for your own Manim Python code',
+    badge: 'Code',
+    accentGradient: 'bg-zinc-900 border-zinc-800 hover:border-teal-500/70 hover:bg-zinc-800/80',
+    defaultParams: {
+      inDuration: 0.8,
+      holdDuration: 2.0,
+      outDuration: 0.6,
+    },
+    fields: [...TIMING_FIELDS],
   },
   {
     id: 'ai_magic',
@@ -257,15 +294,43 @@ function normalizeEquationSteps(
     : [{ id: 'step_1', latex: 'x^2 + 2x = 8', highlight: 'none', color: fallbackColor }];
 }
 
+function readTiming(params: Record<string, ManimParamValue>) {
+  const inDur = Math.max(0.1, Number(params.inDuration ?? 0.8));
+  const holdDur = Math.max(0, Number(params.holdDuration ?? 1.5));
+  const outDur = Math.max(0, Number(params.outDuration ?? 0.6));
+  return { inDur, holdDur, outDur };
+}
+
+function outAnimCode(outDur: number): string {
+  if (outDur <= 0.05) return '';
+  return `\n        if self.mobjects:\n            self.play(*[FadeOut(m) for m in self.mobjects], run_time=${outDur.toFixed(2)})`;
+}
+
 export function generateCodeFromPreset(
   presetId: string,
   params: Record<string, ManimParamValue>
 ): string {
+  const { inDur, holdDur, outDur } = readTiming(params);
+
+  if (presetId === 'blank_scene') {
+    const totalWait = Math.max(0.5, inDur + holdDur + outDur);
+    return `${CREATOR_HEADER}
+
+class ManiMoraScene(Scene):
+    def construct(self):
+        add_optional_bg(self)
+        # Blank scene: write your custom Manim animations below.
+        # Timing from Easy Form: in=${inDur.toFixed(2)}s, hold=${holdDur.toFixed(2)}s, out=${outDur.toFixed(2)}s
+        self.wait(${totalWait.toFixed(2)})
+`;
+  }
+
   if (presetId === 'equation_morph') {
     const steps = normalizeEquationSteps(params);
     const baseColor = safeColor(params.baseColor, '#ffffff');
     const accentFallback = safeColor(params.accentColor ?? params.highlightColor, '#2dd4bf');
     const speed = Math.max(0.25, Number(params.speed) || 1);
+    const firstRt = Math.max(0.1, inDur / speed).toFixed(2);
     const rt = (1.0 / speed).toFixed(2);
     const waitRt = (0.55 / speed).toFixed(2);
 
@@ -287,7 +352,7 @@ export function generateCodeFromPreset(
       );
 
       if (idx === 0) {
-        animLines.push(`        self.play(Write(eq_0), run_time=${rt})`);
+        animLines.push(`        self.play(Write(eq_0), run_time=${firstRt})`);
       } else {
         animLines.push(
           `        self.play(TransformMatchingTex(eq_${idx - 1}, eq_${idx}), run_time=${rt})`
@@ -330,7 +395,9 @@ export function generateCodeFromPreset(
       }
     });
 
-    animLines.push('        self.wait(0.8)');
+    if (holdDur > 0.05) {
+      animLines.push(`        self.wait(${holdDur.toFixed(2)})`);
+    }
 
     return `${CREATOR_HEADER}
 
@@ -339,7 +406,7 @@ class ManiMoraScene(Scene):
         add_optional_bg(self)
 ${declLines.join('\n')}
 
-${animLines.join('\n')}
+${animLines.join('\n')}${outAnimCode(outDur)}
 `;
   }
 
@@ -352,6 +419,9 @@ ${animLines.join('\n')}
     const xMax = Number.isFinite(rawXMax) && rawXMax > xMin ? rawXMax : xMin + 2;
     const color = safeColor(params.lineColor, '#38bdf8');
     const showDot = Boolean(params.showTangent);
+
+    const axesIn = (inDur * 0.4).toFixed(2);
+    const graphIn = (inDur * 0.6).toFixed(2);
 
     return `${CREATOR_HEADER}import numpy as np
 
@@ -376,16 +446,17 @@ class ManiMoraScene(Scene):
         graph = axes.plot(lambda x: ${expr}, color="${color}", stroke_width=5)
         eq_label = safe_fit(MathTex(${pyLit(label)}, color="${color}")).next_to(axes, UP, buff=0.2)
 
-        self.play(Create(axes), run_time=0.9)
-        self.play(Create(graph), Write(eq_label), run_time=1.4)
+        self.play(Create(axes), run_time=${axesIn})
+        self.play(Create(graph), Write(eq_label), run_time=${graphIn})
 ${
   showDot
     ? `        dot = Dot(color=YELLOW).move_to(axes.i2gp(${xMin}, graph))
-        self.play(FadeIn(dot))
-        self.play(MoveAlongPath(dot, graph), run_time=1.6)`
-    : `        self.wait(1.0)`
-}
-        self.wait(0.6)
+        self.play(FadeIn(dot), run_time=0.2)
+        self.play(MoveAlongPath(dot, graph), run_time=${Math.max(0.4, holdDur).toFixed(2)})`
+    : holdDur > 0.05
+      ? `        self.wait(${holdDur.toFixed(2)})`
+      : ''
+}${outAnimCode(outDur)}
 `;
   }
 
@@ -409,6 +480,8 @@ ${
     if (params.chartType === 'pie') {
       const total = values.reduce((a, b) => a + Math.max(0, b), 0) || 1;
       const angles = values.map((v) => ((Math.max(0, v) / total) * 360).toFixed(2));
+      const tIn = (inDur * 0.3).toFixed(2);
+      const cIn = (inDur * 0.7).toFixed(2);
       return `${CREATOR_HEADER}
 
 class ManiMoraScene(Scene):
@@ -424,12 +497,14 @@ class ManiMoraScene(Scene):
             sectors.add(sec)
             start += ang
 
-        self.play(Write(title))
-        self.play(LaggedStart(*[Create(s) for s in sectors], lag_ratio=0.15), run_time=1.8)
-        self.wait(1.2)
+        self.play(Write(title), run_time=${tIn})
+        self.play(LaggedStart(*[Create(s) for s in sectors], lag_ratio=0.15), run_time=${cIn})
+${holdDur > 0.05 ? `        self.wait(${holdDur.toFixed(2)})` : ''}${outAnimCode(outDur)}
 `;
     }
 
+    const tIn = (inDur * 0.3).toFixed(2);
+    const cIn = (inDur * 0.7).toFixed(2);
     return `${CREATOR_HEADER}
 
 class ManiMoraScene(Scene):
@@ -445,9 +520,9 @@ class ManiMoraScene(Scene):
             bar_colors=["${color}", TEAL, BLUE, PURPLE],
         ).scale(SKALA_UNIVERSAL * 0.85).shift(DOWN * 0.3)
 
-        self.play(Write(title), run_time=0.6)
-        self.play(Create(chart), run_time=1.6)
-        self.wait(1.2)
+        self.play(Write(title), run_time=${tIn})
+        self.play(Create(chart), run_time=${cIn})
+${holdDur > 0.05 ? `        self.wait(${holdDur.toFixed(2)})` : ''}${outAnimCode(outDur)}
 `;
   }
 
@@ -472,25 +547,25 @@ class ManiMoraScene(Scene):
         `        formula = MathTex(${texArgs(formula)}, font_size=64, color="${formulaColor}").scale(SKALA_UNIVERSAL)${formulaPos}`
       );
       plays.push(
-        `        self.play(FadeIn(title, shift=DOWN * 0.2), Write(formula), run_time=1.1)`
+        `        self.play(FadeIn(title, shift=DOWN * 0.2), Write(formula), run_time=${inDur.toFixed(2)})`
       );
     } else {
       decls.push(
         `        formula = MathTex(${texArgs(formula)}, font_size=68, color="${formulaColor}").scale(SKALA_UNIVERSAL)`
       );
-      plays.push(`        self.play(Write(formula), run_time=1.0)`);
+      plays.push(`        self.play(Write(formula), run_time=${inDur.toFixed(2)})`);
     }
 
     if (style === 'pulse') {
-      plays.push(`        self.play(Indicate(formula, color="${color}"), run_time=0.8)`);
+      plays.push(`        self.play(Indicate(formula, color="${color}"), run_time=0.6)`);
     } else if (style === 'underline') {
       decls.push(`        accent = Underline(formula, color="${color}", stroke_width=6)`);
-      plays.push(`        self.play(Create(accent), run_time=0.7)`);
+      plays.push(`        self.play(Create(accent), run_time=0.5)`);
     } else if (style === 'box') {
       decls.push(
         `        accent = SurroundingRectangle(formula, color="${color}", buff=0.32, corner_radius=0.14, stroke_width=4)`
       );
-      plays.push(`        self.play(Create(accent), run_time=0.7)`);
+      plays.push(`        self.play(Create(accent), run_time=0.5)`);
     } else if (style === 'glow') {
       decls.push(
         `        glow = SurroundingRectangle(formula, color="${color}", buff=0.38, corner_radius=0.18, stroke_width=10).set_stroke(opacity=0.28)`
@@ -498,11 +573,13 @@ class ManiMoraScene(Scene):
       decls.push(
         `        accent = SurroundingRectangle(formula, color="${color}", buff=0.32, corner_radius=0.14, stroke_width=4)`
       );
-      plays.push(`        self.play(Create(glow), Create(accent), run_time=0.75)`);
-      plays.push(`        self.play(Indicate(formula, color="${color}"), run_time=0.7)`);
+      plays.push(`        self.play(Create(glow), Create(accent), run_time=0.6)`);
+      plays.push(`        self.play(Indicate(formula, color="${color}"), run_time=0.5)`);
     }
 
-    plays.push('        self.wait(1.0)');
+    if (holdDur > 0.05) {
+      plays.push(`        self.wait(${holdDur.toFixed(2)})`);
+    }
 
     return `${CREATOR_HEADER}
 
@@ -511,7 +588,7 @@ class ManiMoraScene(Scene):
         add_optional_bg(self)
 ${decls.join('\n')}
 
-${plays.join('\n')}
+${plays.join('\n')}${outAnimCode(outDur)}
 `;
   }
 
@@ -523,9 +600,8 @@ ${plays.join('\n')}
     const headerLatex = String(params.headerLatex ?? '').trim();
     const rangeMin = Number(params.rangeMin ?? 1);
     const rangeMax = Number(params.rangeMax ?? 100);
-    const totalDur = Math.max(0.8, Number(params.duration ?? 4.0));
-    const holdTime = Math.min(0.8, totalDur * 0.2);
-    const sweepRt = Math.max(0.4, totalDur - holdTime);
+    const sweepRt = Math.max(0.2, inDur);
+    const holdTime = Math.max(0, holdDur);
     const indepDec = Math.min(4, Math.max(0, Math.round(Number(params.indepDecimals ?? 0))));
     const depDec = Math.min(6, Math.max(0, Math.round(Number(params.depDecimals ?? 4))));
     const curve = ['linear', 'smooth', 'rush_into'].includes(String(params.curve))
@@ -601,7 +677,7 @@ ${
         readout = always_redraw(build_readout)
         self.add(readout)
         self.play(tracker.animate.set_value(${rangeMax}), run_time=${sweepRt.toFixed(2)}, rate_func=${curve})
-        self.wait(${holdTime.toFixed(2)})
+${holdTime > 0.05 ? `        self.wait(${holdTime.toFixed(2)})` : ''}${outAnimCode(outDur)}
 `;
   }
 

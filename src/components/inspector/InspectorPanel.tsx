@@ -110,9 +110,15 @@ export const InspectorPanel: React.FC = () => {
   useEffect(() => {
     if (!clip) return;
     if (clip.kind === 'manim') {
-      setActiveTab((prev) =>
-        prev === 'transform' || prev === 'audio' || prev === 'text' ? 'easy' : prev
-      );
+      if (clip.manim?.mode === 'code') {
+        setActiveTab('code');
+      } else {
+        setActiveTab((prev) =>
+          prev === 'transform' || prev === 'audio' || prev === 'text'
+            ? 'easy'
+            : prev
+        );
+      }
     } else if (clip.kind === 'text') {
       setActiveTab('text');
     } else if (clip.kind === 'audio') {
@@ -290,10 +296,18 @@ export const InspectorPanel: React.FC = () => {
       params: nextParams,
       code: nextCode,
     });
-    if (clip.manim.presetId === 'dynamic_variable' && key === 'duration') {
+    if (
+      key === 'inDuration' ||
+      key === 'holdDuration' ||
+      key === 'outDuration'
+    ) {
+      const total =
+        Math.max(0.1, Number(nextParams.inDuration ?? 0.8)) +
+        Math.max(0, Number(nextParams.holdDuration ?? 1.5)) +
+        Math.max(0, Number(nextParams.outDuration ?? 0.6));
       useProjectStore
         .getState()
-        .setClipDuration(selectedClipId, Math.max(0.8, Number(value) || 4.0));
+        .setClipDuration(selectedClipId, Math.max(0.5, total));
     }
     scheduleManimAutoRender(selectedClipId, 1200);
   };
