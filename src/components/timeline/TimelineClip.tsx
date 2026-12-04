@@ -255,8 +255,11 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
       const updatedSteps = useProjectStore.getState().project.clips[clip.id]?.manim?.params
         ?.steps as EquationStep[] | undefined;
       if (updatedSteps && updatedSteps[dividerIndex] && updatedSteps[dividerIndex + 1]) {
-        const tA = getStepTiming(updatedSteps[dividerIndex]);
-        const tB = getStepTiming(updatedSteps[dividerIndex + 1]);
+        const tA = getStepTiming(updatedSteps[dividerIndex], false);
+        const tB = getStepTiming(
+          updatedSteps[dividerIndex + 1],
+          dividerIndex + 1 === updatedSteps.length - 1
+        );
         setDragHint({
           xPct,
           label: `S${dividerIndex + 1} ${tA.total.toFixed(2)}s | S${dividerIndex + 2} ${tB.total.toFixed(2)}s`,
@@ -283,7 +286,9 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
   const equationSteps = isEquationMorph
     ? (clip.manim?.params?.steps as EquationStep[])
     : [];
-  const stepTimings = equationSteps.map((st) => getStepTiming(st));
+  const stepTimings = equationSteps.map((st, idx) =>
+    getStepTiming(st, idx === equationSteps.length - 1)
+  );
   const totalStepsDur = Math.max(
     0.1,
     stepTimings.reduce((acc, t) => acc + t.total, 0)

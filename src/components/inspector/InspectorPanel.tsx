@@ -563,7 +563,7 @@ export const InspectorPanel: React.FC = () => {
               const commitSteps = (nextSteps: EquationStep[]) => {
                 handleEasyFieldChange('steps', nextSteps);
                 const total = nextSteps.reduce(
-                  (acc, st) => acc + getStepTiming(st).total,
+                  (acc, st, i) => acc + getStepTiming(st, i === nextSteps.length - 1).total,
                   0
                 );
                 useProjectStore
@@ -581,9 +581,7 @@ export const InspectorPanel: React.FC = () => {
                       type="button"
                       onClick={() =>
                         commitSteps([
-                          ...steps.map((s, i) =>
-                            i === steps.length - 1 ? { ...s, outDuration: 0 } : s
-                          ),
+                          ...steps,
                           {
                             id: `step_${Date.now().toString(36)}`,
                             latex: steps[steps.length - 1]?.latex || 'x = 2',
@@ -701,85 +699,96 @@ export const InspectorPanel: React.FC = () => {
                           )}
                         </div>
 
-                        {/* Horizontal In | Hold | Out | Speed per Step */}
-                        <div className="grid grid-cols-4 gap-1 pt-0.5">
-                          <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
-                            <span>In</span>
-                            <input
-                              type="number"
-                              min={0.1}
-                              max={30}
-                              step={0.1}
-                              value={Number((st.inDuration ?? 0.8).toFixed(2))}
-                              onChange={(e) => {
-                                const copy = [...steps];
-                                copy[idx] = {
-                                  ...st,
-                                  inDuration: Math.max(0.1, Number(e.target.value) || 0.8),
-                                };
-                                commitSteps(copy);
-                              }}
-                              className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
-                            />
-                          </label>
-                          <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
-                            <span>Hold</span>
-                            <input
-                              type="number"
-                              min={0}
-                              max={60}
-                              step={0.1}
-                              value={Number((st.holdDuration ?? 1.2).toFixed(2))}
-                              onChange={(e) => {
-                                const copy = [...steps];
-                                copy[idx] = {
-                                  ...st,
-                                  holdDuration: Math.max(0, Number(e.target.value) || 0),
-                                };
-                                commitSteps(copy);
-                              }}
-                              className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
-                            />
-                          </label>
-                          <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
-                            <span>Out</span>
-                            <input
-                              type="number"
-                              min={0}
-                              max={30}
-                              step={0.1}
-                              value={Number((st.outDuration ?? 0).toFixed(2))}
-                              onChange={(e) => {
-                                const copy = [...steps];
-                                copy[idx] = {
-                                  ...st,
-                                  outDuration: Math.max(0, Number(e.target.value) || 0),
-                                };
-                                commitSteps(copy);
-                              }}
-                              className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
-                            />
-                          </label>
-                          <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
-                            <span>Spd</span>
-                            <input
-                              type="number"
-                              min={0.25}
-                              max={4}
-                              step={0.25}
-                              value={Number((st.speed ?? 1).toFixed(2))}
-                              onChange={(e) => {
-                                const copy = [...steps];
-                                copy[idx] = {
-                                  ...st,
-                                  speed: Math.max(0.25, Number(e.target.value) || 1),
-                                };
-                                commitSteps(copy);
-                              }}
-                              className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
-                            />
-                          </label>
-                        </div>
+                        {/* Horizontal In/Morph | Hold | (Out on last step) | Speed */}
+                        {(() => {
+                          const isLastStep = idx === steps.length - 1;
+                          return (
+                            <div
+                              className={`grid gap-1 pt-0.5 ${
+                                isLastStep ? 'grid-cols-4' : 'grid-cols-3'
+                              }`}
+                            >
+                              <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
+                                <span>{idx === 0 ? 'In' : 'Morph'}</span>
+                                <input
+                                  type="number"
+                                  min={0.1}
+                                  max={30}
+                                  step={0.1}
+                                  value={Number((st.inDuration ?? 0.8).toFixed(2))}
+                                  onChange={(e) => {
+                                    const copy = [...steps];
+                                    copy[idx] = {
+                                      ...st,
+                                      inDuration: Math.max(0.1, Number(e.target.value) || 0.8),
+                                    };
+                                    commitSteps(copy);
+                                  }}
+                                  className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
+                                />
+                              </label>
+                              <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
+                                <span>Hold</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={60}
+                                  step={0.1}
+                                  value={Number((st.holdDuration ?? 1.2).toFixed(2))}
+                                  onChange={(e) => {
+                                    const copy = [...steps];
+                                    copy[idx] = {
+                                      ...st,
+                                      holdDuration: Math.max(0, Number(e.target.value) || 0),
+                                    };
+                                    commitSteps(copy);
+                                  }}
+                                  className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
+                                />
+                              </label>
+                              {isLastStep && (
+                                <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
+                                  <span>Out</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={30}
+                                    step={0.1}
+                                    value={Number((st.outDuration ?? 0.5).toFixed(2))}
+                                    onChange={(e) => {
+                                      const copy = [...steps];
+                                      copy[idx] = {
+                                        ...st,
+                                        outDuration: Math.max(0, Number(e.target.value) || 0),
+                                      };
+                                      commitSteps(copy);
+                                    }}
+                                    className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
+                                  />
+                                </label>
+                              )}
+                              <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
+                                <span>Spd</span>
+                                <input
+                                  type="number"
+                                  min={0.25}
+                                  max={4}
+                                  step={0.25}
+                                  value={Number((st.speed ?? 1).toFixed(2))}
+                                  onChange={(e) => {
+                                    const copy = [...steps];
+                                    copy[idx] = {
+                                      ...st,
+                                      speed: Math.max(0.25, Number(e.target.value) || 1),
+                                    };
+                                    commitSteps(copy);
+                                  }}
+                                  className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
+                                />
+                              </label>
+                            </div>
+                          );
+                        })()}
                       </div>
                     ))}
                   </div>

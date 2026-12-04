@@ -307,7 +307,10 @@ function outAnimCode(outDur: number): string {
   return `\n        if self.mobjects:\n            self.play(*[FadeOut(m) for m in self.mobjects], run_time=${outDur.toFixed(2)})`;
 }
 
-export function getStepTiming(step: EquationStep): {
+export function getStepTiming(
+  step: EquationStep,
+  isLast = true
+): {
   inDur: number;
   holdDur: number;
   outDur: number;
@@ -317,7 +320,7 @@ export function getStepTiming(step: EquationStep): {
   const speed = Math.max(0.25, Number(step.speed ?? 1) || 1);
   const inDur = Math.max(0.1, Number(step.inDuration ?? 0.8));
   const holdDur = Math.max(0, Number(step.holdDuration ?? 1.0));
-  const outDur = Math.max(0, Number(step.outDuration ?? 0));
+  const outDur = isLast ? Math.max(0, Number(step.outDuration ?? 0)) : 0;
   const total = inDur / speed + holdDur + outDur / speed;
   return { inDur, holdDur, outDur, speed, total };
 }
@@ -350,7 +353,10 @@ class ManiMoraScene(Scene):
     const animLines: string[] = [];
 
     steps.forEach((step, idx) => {
-      const { inDur: sIn, holdDur: sHold, outDur: sOut, speed: sSpeed } = getStepTiming(step);
+      const { inDur: sIn, holdDur: sHold, outDur: sOut, speed: sSpeed } = getStepTiming(
+        step,
+        idx === steps.length - 1
+      );
       const stepInRt = Math.max(0.1, sIn / sSpeed).toFixed(2);
       const stepOutRt = Math.max(0.1, sOut / sSpeed).toFixed(2);
       const stepColor =

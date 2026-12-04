@@ -540,7 +540,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
             ? Math.max(
                 0.5,
                 (preset.defaultParams.steps as EquationStep[]).reduce(
-                  (acc, st) => acc + getStepTiming(st).total,
+                  (acc, st, idx, arr) => acc + getStepTiming(st, idx === arr.length - 1).total,
                   0
                 )
               )
@@ -700,8 +700,8 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
 
           const stepA = steps[dividerIndex];
           const stepB = steps[dividerIndex + 1];
-          const tA = getStepTiming(stepA);
-          const tB = getStepTiming(stepB);
+          const tA = getStepTiming(stepA, false);
+          const tB = getStepTiming(stepB, dividerIndex + 1 === steps.length - 1);
           const MIN_HOLD = 0.2;
           const clamped = clamp(deltaSeconds, -(tA.holdDur - MIN_HOLD), tB.holdDur - MIN_HOLD);
           const nextHoldA = Math.round((tA.holdDur + clamped) * 100) / 100;
