@@ -10,6 +10,12 @@ if not exist "node_modules\electron\dist\electron.exe" (
         pause
         exit /b 1
     )
+    if not exist "node_modules\electron\dist\electron.exe" (
+        if exist "node_modules\electron\install.js" (
+            echo [ManiMora] Downloading Electron binary...
+            node node_modules\electron\install.js
+        )
+    )
 )
 
 set "NEED_BUILD=0"

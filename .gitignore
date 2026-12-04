@@ -1,9 +1,8 @@
 # Dependencies & build outputs
-node_modules/
-dist/
-dist-electron/
-out/
-build/
+/node_modules/
+/dist/
+/dist-electron/
+/out/
 
 # Environment & secrets
 .env
@@ -16,7 +15,7 @@ __pycache__/
 *$py.class
 .venv/
 venv/
-media/
+/media/
 manimora-cache/
 *.webm
 *.mp4

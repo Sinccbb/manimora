@@ -102,6 +102,13 @@ if errorlevel 1 (
     exit /b 1
 )
 
+if not exist "node_modules\electron\dist\electron.exe" (
+    if exist "node_modules\electron\install.js" (
+        echo [SETUP] Downloading Electron binary...
+        node node_modules\electron\install.js
+    )
+)
+
 :: Build Vite frontend and Electron main/preload bundles
 echo [BUILD] Building ManiMora app...
 call npm run build
