@@ -1,4 +1,4 @@
-﻿import type { TimelineClip, TransitionKind } from '../types/project';
+﻿import type { EquationStep, TimelineClip, TransitionKind } from '../types/project';
 
 /**
  * Splits a LaTeX string into tokens for Manim Community v0.21+/v0.22+
@@ -169,20 +169,161 @@ function latexFromCode(code: string, which: 'first' | 'last'): string | null {
   return parts.length ? parts.join(' ') : null;
 }
 
-function extractPrimaryLatex(
+interface ExtractedClipVisual {
+  latex: string;
+  title: string;
+  color: string;
+  fontSize: number;
+  shiftDown: number;
+  offsetX: number;
+  offsetY: number;
+  scale: number;
+}
+
+function safeHexColor(val: unknown, fallback: string): string {
+  const s = String(val ?? '').trim();
+  return /^#[0-9a-fA-F]{3,8}$/.test(s) ? s : fallback;
+}
+
+function extractClipVisual(
   clip: TimelineClip | undefined,
-  which: 'first' | 'last'
-): string {
-  if (!clip?.manim) return 'x^2 + 2x = 8';
-  const p = clip.manim.params;
-  if (which === 'last') {
-    if (p?.step3) return String(p.step3);
-    if (p?.step2) return String(p.step2);
+  which: 'first' | 'last',
+  projectWidth = 1080,
+  projectHeight = 1440
+): ExtractedClipVisual {
+  const manimFrameH = 8.0;
+  const manimFrameW = manimFrameH * (projectWidth / Math.max(1, projectHeight));
+  const offsetX = clip ? (clip.transform.x / Math.max(1, projectWidth)) * manimFrameW : 0;
+  const offsetY = clip ? (-clip.transform.y / Math.max(1, projectHeight)) * manimFrameH : 0;
+  const scale = clip ? Math.max(0.2, (clip.transform.scaleX + clip.transform.scaleY) / 2) : 1;
+
+  if (!clip?.manim) {
+    if (clip?.kind === 'text' && clip.textOverlay?.text) {
+      return {
+        latex: `\\text{${clip.textOverlay.text.replace(/[{}]/g, '')}}`,
+        title: '',
+        color: safeHexColor(clip.textOverlay.color, '#ffffff'),
+        fontSize: 56,
+        shiftDown: 0,
+        offsetX,
+        offsetY,
+        scale,
+      };
+    }
+    return {
+      latex: 'x^2 + 2x = 8',
+      title: '',
+      color: '#ffffff',
+      fontSize: 60,
+      shiftDown: 0,
+      offsetX,
+      offsetY,
+      scale,
+    };
   }
-  if (p?.step1) return String(p.step1);
-  if (p?.formula) return String(p.formula);
-  if (p?.label) return String(p.label);
-  return latexFromCode(clip.manim.code, which) ?? 'x^2 + 2x = 8';
+
+  const presetId = clip.manim.presetId;
+  const p = clip.manim.params ?? {};
+
+  if (presetId === 'equation_morph') {
+    const steps = Array.isArray(p.steps) ? (p.steps as EquationStep[]) : [];
+    if (steps.length > 0) {
+      const chosen = which === 'last' ? steps[steps.length - 1] : steps[0];
+      const baseColor = safeHexColor(p.baseColor, '#ffffff');
+      const stepColor =
+        chosen.highlight === 'color' || chosen.highlight === 'pulse'
+          ? safeHexColor(chosen.color, '#2dd4bf')
+          : baseColor;
+      return {
+        latex: String(chosen.latex || 'x'),
+        title: '',
+        color: stepColor,
+        fontSize: 56,
+        shiftDown: 0,
+        offsetX,
+        offsetY,
+        scale,
+      };
+    }
+  }
+
+  if (presetId === 'formula_callout') {
+    const title = String(p.title ?? '').trim();
+    const style = String(p.style || 'none');
+    const boxColor = safeHexColor(p.boxColor, '#a78bfa');
+    return {
+      latex: String(p.formula || 'a^2 + b^2 = c^2'),
+      title,
+      color: style === 'pulse' ? boxColor : '#ffffff',
+      fontSize: title ? 64 : 68,
+      shiftDown: title ? 0.25 : 0,
+      offsetX,
+      offsetY,
+      scale,
+    };
+  }
+
+  if (presetId === 'dynamic_variable') {
+    const rawHeader = String(p.headerLatex || p.expression || 'y = x').replace(/\*\*/g, '^');
+    return {
+      latex: rawHeader,
+      title: '',
+      color: safeHexColor(p.accentColor, '#2dd4bf'),
+      fontSize: 52,
+      shiftDown: 0,
+      offsetX,
+      offsetY,
+      scale,
+    };
+  }
+
+  if (presetId === 'function_plot') {
+    return {
+      latex: String(p.label || p.expression || 'y = x^2').replace(/\*\*/g, '^'),
+      title: '',
+      color: safeHexColor(p.lineColor, '#38bdf8'),
+      fontSize: 52,
+      shiftDown: 0,
+      offsetX,
+      offsetY,
+      scale,
+    };
+  }
+
+  if (presetId === 'geometry_scene') {
+    return {
+      latex: String(p.bottomFormula || 'a^2 + b^2 = c^2'),
+      title: String(p.title ?? '').trim(),
+      color: safeHexColor(p.shapeColor, '#2dd4bf'),
+      fontSize: 54,
+      shiftDown: 0.2,
+      offsetX,
+      offsetY,
+      scale,
+    };
+  }
+
+  // Legacy or custom Python code fallback
+  let fallbackTex: string | null = null;
+  if (which === 'last') {
+    if (p.step3) fallbackTex = String(p.step3);
+    else if (p.step2) fallbackTex = String(p.step2);
+  }
+  if (!fallbackTex && p.step1) fallbackTex = String(p.step1);
+  if (!fallbackTex && p.formula) fallbackTex = String(p.formula);
+  if (!fallbackTex && p.label) fallbackTex = String(p.label);
+  if (!fallbackTex) fallbackTex = latexFromCode(clip.manim.code, which);
+
+  return {
+    latex: fallbackTex || 'x^2 + 2x = 8',
+    title: String(p.title ?? '').trim(),
+    color: '#ffffff',
+    fontSize: 60,
+    shiftDown: 0,
+    offsetX,
+    offsetY,
+    scale,
+  };
 }
 
 const MORPH_HEADER = `from manim import *
@@ -194,24 +335,59 @@ export function generateManimMorphCode(
   kind: TransitionKind,
   leftClip: TimelineClip | undefined,
   rightClip: TimelineClip | undefined,
-  duration: number
+  duration: number,
+  projectWidth = 1080,
+  projectHeight = 1440
 ): string {
-  // Outgoing clip ends on its last equation, incoming clip starts on its first.
-  const texA = extractPrimaryLatex(leftClip, 'last');
-  const texB = extractPrimaryLatex(rightClip, 'first');
-  const rt = Math.max(0.3, duration).toFixed(2);
+  const visA = extractClipVisual(leftClip, 'last', projectWidth, projectHeight);
+  const visB = extractClipVisual(rightClip, 'first', projectWidth, projectHeight);
+  const rt = Math.max(0.25, duration).toFixed(2);
 
-  const objects = `        eq_a = MathTex(${texArgs(texA)}, font_size=60).scale(SKALA_UNIVERSAL)
-        eq_b = MathTex(${texArgs(texB)}, font_size=60, color=TEAL).scale(SKALA_UNIVERSAL)
-        self.add(eq_a)`;
+  const posA = `RIGHT * ${visA.offsetX.toFixed(3)} + UP * ${(visA.offsetY - visA.shiftDown).toFixed(3)}`;
+  const posB = `RIGHT * ${visB.offsetX.toFixed(3)} + UP * ${(visB.offsetY - visB.shiftDown).toFixed(3)}`;
+  const titlePosA = `RIGHT * ${visA.offsetX.toFixed(3)} + UP * ${(visA.offsetY + 1.25).toFixed(3)}`;
+  const titlePosB = `RIGHT * ${visB.offsetX.toFixed(3)} + UP * ${(visB.offsetY + 1.25).toFixed(3)}`;
+
+  const setupLines: string[] = [
+    `        eq_a = MathTex(${texArgs(visA.latex)}, font_size=${visA.fontSize}, color="${visA.color}").scale(SKALA_UNIVERSAL * ${visA.scale.toFixed(3)}).move_to(${posA})`,
+    `        eq_b = MathTex(${texArgs(visB.latex)}, font_size=${visB.fontSize}, color="${visB.color}").scale(SKALA_UNIVERSAL * ${visB.scale.toFixed(3)}).move_to(${posB})`,
+    `        if eq_a.width > config.frame_width * 0.88: eq_a.scale_to_fit_width(config.frame_width * 0.88)`,
+    `        if eq_b.width > config.frame_width * 0.88: eq_b.scale_to_fit_width(config.frame_width * 0.88)`,
+    `        self.add(eq_a)`,
+  ];
+
+  const extraAnims: string[] = [];
+  if (visA.title && visB.title) {
+    setupLines.push(
+      `        title_a = Text(${pyLit(visA.title)}, font_size=38, color=WHITE).scale(SKALA_UNIVERSAL * ${visA.scale.toFixed(3)}).move_to(${titlePosA})`,
+      `        title_b = Text(${pyLit(visB.title)}, font_size=38, color=WHITE).scale(SKALA_UNIVERSAL * ${visB.scale.toFixed(3)}).move_to(${titlePosB})`,
+      `        self.add(title_a)`
+    );
+    if (visA.title !== visB.title || posA !== posB) {
+      extraAnims.push('ReplacementTransform(title_a, title_b)');
+    }
+  } else if (visA.title && !visB.title) {
+    setupLines.push(
+      `        title_a = Text(${pyLit(visA.title)}, font_size=38, color=WHITE).scale(SKALA_UNIVERSAL * ${visA.scale.toFixed(3)}).move_to(${titlePosA})`,
+      `        self.add(title_a)`
+    );
+    extraAnims.push('FadeOut(title_a, shift=UP * 0.2)');
+  } else if (!visA.title && visB.title) {
+    setupLines.push(
+      `        title_b = Text(${pyLit(visB.title)}, font_size=38, color=WHITE).scale(SKALA_UNIVERSAL * ${visB.scale.toFixed(3)}).move_to(${titlePosB})`
+    );
+    extraAnims.push('FadeIn(title_b, shift=DOWN * 0.2)');
+  }
+
+  const extraSuffix = extraAnims.length > 0 ? `, ${extraAnims.join(', ')}` : '';
 
   if (kind === 'manim_transform_matching_tex') {
     return `${MORPH_HEADER}
 
 class ManiMoraMorphScene(Scene):
     def construct(self):
-${objects}
-        self.play(TransformMatchingTex(eq_a, eq_b), run_time=${rt})
+${setupLines.join('\n')}
+        self.play(TransformMatchingTex(eq_a, eq_b)${extraSuffix}, run_time=${rt})
 `;
   }
 
@@ -220,18 +396,20 @@ ${objects}
 
 class ManiMoraMorphScene(Scene):
     def construct(self):
-${objects}
-        self.play(ReplacementTransform(eq_a, eq_b), run_time=${rt})
+${setupLines.join('\n')}
+        self.play(ReplacementTransform(eq_a, eq_b)${extraSuffix}, run_time=${rt})
 `;
   }
 
-  const half = Math.max(0.2, duration / 2).toFixed(2);
+  const half = Math.max(0.15, duration / 2).toFixed(2);
+  const outTitle = visA.title && !visB.title ? ', FadeOut(title_a)' : '';
+  const inTitle = !visA.title && visB.title ? ', FadeIn(title_b)' : visA.title && visB.title && visA.title !== visB.title ? ', ReplacementTransform(title_a, title_b)' : '';
   return `${MORPH_HEADER}
 
 class ManiMoraMorphScene(Scene):
     def construct(self):
-${objects}
-        self.play(Unwrite(eq_a), run_time=${half})
-        self.play(Write(eq_b), run_time=${half})
+${setupLines.join('\n')}
+        self.play(Unwrite(eq_a)${outTitle}, run_time=${half})
+        self.play(Write(eq_b)${inTitle}, run_time=${half})
 `;
 }

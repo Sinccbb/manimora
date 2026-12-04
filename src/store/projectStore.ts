@@ -124,6 +124,11 @@ interface ProjectStoreState {
     recordHistory?: boolean
   ) => void;
   deleteTransition: (transitionId?: string) => void;
+  setProjectName: (name: string) => void;
+  addOrToggleMarkerAtPlayhead: (label?: string) => void;
+  moveMarker: (markerId: string, time: number, recordHistory?: boolean) => void;
+  deleteMarker: (markerId: string) => void;
+  renameMarker: (markerId: string, label: string) => void;
 
   moveClip: (
     clipId: string,
@@ -240,6 +245,334 @@ function recomputeProjectDuration(project: ProjectData): number {
   return Math.max(project.settings.duration, Math.ceil(maxEnd));
 }
 
+/**
+ * Finds all clips connected via `placement === 'between'` transitions ("glue")
+ * starting from `seedClipId`, ordered from left to right along the chain.
+ */
+function getGluedChain(proj: ProjectData, seedClipId: string): string[] {
+  const transitions = Object.values(proj.transitions ?? {}).filter(
+    (t) =>
+      t.placement === 'between' &&
+      t.leftClipId &&
+      t.rightClipId &&
+      proj.clips[t.leftClipId] &&
+      proj.clips[t.rightClipId]
+  );
+
+  // Walk left to find head of glued chain
+  let head = seedClipId;
+  const visitedHead = new Set<string>([head]);
+  for (;;) {
+    const incoming = transitions.find((t) => t.rightClipId === head);
+    if (!incoming || !incoming.leftClipId || visitedHead.has(incoming.leftClipId)) {
+      break;
+    }
+    head = incoming.leftClipId;
+    visitedHead.add(head);
+  }
+
+  // Walk right from head to collect ordered chain
+  const chain: string[] = [head];
+  const visited = new Set<string>([head]);
+  let cur = head;
+  for (;;) {
+    const outgoing = transitions.find((t) => t.leftClipId === cur);
+    if (!outgoing || !outgoing.rightClipId || visited.has(outgoing.rightClipId)) {
+      break;
+    }
+    chain.push(outgoing.rightClipId);
+    visited.add(outgoing.rightClipId);
+    cur = outgoing.rightClipId;
+  }
+  return chain;
+}
+
+/**
+ * Keeps every clip in `anchorClipId`'s glued chain butt-joined (`right.startTime = left.end`)
+ * while keeping `anchorClipId` at its current `startTime` (unless shifting left would push
+ * the chain head below 0s), and recenters all attached transitions.
+ */
+function enforceGluedSeams(proj: ProjectData, anchorClipId: string): ProjectData {
+  const chain = getGluedChain(proj, anchorClipId);
+  const nextClips = { ...proj.clips };
+  const nextTransitions = { ...(proj.transitions ?? {}) };
+
+  if (chain.length > 1) {
+    const anchorIdx = Math.max(0, chain.indexOf(anchorClipId));
+    // Walk left from anchor
+    for (let i = anchorIdx - 1; i >= 0; i--) {
+      const right = nextClips[chain[i + 1]];
+      const left = nextClips[chain[i]];
+      if (!left || !right) continue;
+      nextClips[left.id] = {
+        ...left,
+        startTime: Math.round((right.startTime - left.duration) * 1000) / 1000,
+      };
+    }
+    // Prevent head from going < 0
+    const headClip = nextClips[chain[0]];
+    if (headClip && headClip.startTime < 0) {
+      nextClips[headClip.id] = { ...headClip, startTime: 0 };
+      for (let i = 1; i < chain.length; i++) {
+        const prev = nextClips[chain[i - 1]];
+        const cur = nextClips[chain[i]];
+        if (!prev || !cur) continue;
+        nextClips[cur.id] = {
+          ...cur,
+          startTime: Math.round((prev.startTime + prev.duration) * 1000) / 1000,
+        };
+      }
+    } else {
+      // Walk right from anchor
+      for (let i = anchorIdx + 1; i < chain.length; i++) {
+        const prev = nextClips[chain[i - 1]];
+        const cur = nextClips[chain[i]];
+        if (!prev || !cur) continue;
+        nextClips[cur.id] = {
+          ...cur,
+          startTime: Math.round((prev.startTime + prev.duration) * 1000) / 1000,
+        };
+      }
+    }
+  }
+
+  // Sync all transitions attached to any clip in `chain`
+  const chainSet = new Set(chain);
+  for (const [tid, tr] of Object.entries(nextTransitions)) {
+    if (
+      tr.placement === 'between' &&
+      tr.leftClipId &&
+      tr.rightClipId &&
+      (chainSet.has(tr.leftClipId) || chainSet.has(tr.rightClipId))
+    ) {
+      const left = nextClips[tr.leftClipId];
+      const right = nextClips[tr.rightClipId];
+      if (left && right) {
+        const seam = left.startTime + left.duration;
+        const maxDur = Math.max(0.2, Math.min(left.duration + right.duration - 0.1, tr.duration));
+        nextTransitions[tid] = {
+          ...tr,
+          duration: Math.round(maxDur * 1000) / 1000,
+          startTime: Math.max(0, Math.round((seam - maxDur / 2) * 1000) / 1000),
+        };
+      }
+    } else if (tr.placement === 'start' && tr.rightClipId && chainSet.has(tr.rightClipId)) {
+      const c = nextClips[tr.rightClipId];
+      if (c) {
+        nextTransitions[tid] = { ...tr, startTime: c.startTime };
+      }
+    } else if (tr.placement === 'end' && tr.leftClipId && chainSet.has(tr.leftClipId)) {
+      const c = nextClips[tr.leftClipId];
+      if (c) {
+        nextTransitions[tid] = {
+          ...tr,
+          startTime: Math.max(c.startTime, Math.round((c.startTime + c.duration - tr.duration) * 1000) / 1000),
+        };
+      }
+    }
+  }
+
+  return {
+    ...proj,
+    clips: nextClips,
+    transitions: nextTransitions,
+  };
+}
+
+function suppressClipEdgeForMorph(
+  clip: TimelineClip,
+  edge: 'in' | 'out'
+): { clip: TimelineClip; changed: boolean } {
+  if (clip.kind !== 'manim' || !clip.manim || clip.manim.mode !== 'preset') {
+    return { clip, changed: false };
+  }
+  const presetId = clip.manim.presetId;
+  if (!presetId || presetId === 'ai_magic' || presetId === 'blank_scene' || presetId === 'dynamic_variable') {
+    return { clip, changed: false };
+  }
+  const params = { ...(clip.manim.params ?? {}) };
+
+  if (presetId === 'equation_morph' && Array.isArray(params.steps) && params.steps.length > 0) {
+    const steps = [...(params.steps as EquationStep[])];
+    if (edge === 'out') {
+      const lastIdx = steps.length - 1;
+      const last = steps[lastIdx];
+      const oldOut = Number(last.outDuration ?? 0.5);
+      if (oldOut > 0.02) {
+        steps[lastIdx] = {
+          ...last,
+          outDuration: 0,
+          holdDuration: Math.round((Number(last.holdDuration ?? 1.2) + oldOut) * 100) / 100,
+        };
+        params._savedMorphOut = oldOut;
+        params.steps = steps;
+        return {
+          changed: true,
+          clip: {
+            ...clip,
+            manim: {
+              ...clip.manim,
+              params,
+              code: generateCodeFromPreset(presetId, params),
+            },
+          },
+        };
+      }
+    } else {
+      const first = steps[0];
+      const oldIn = Number(first.inDuration ?? 0.8);
+      if (oldIn > 0.02) {
+        steps[0] = {
+          ...first,
+          inDuration: 0,
+          holdDuration: Math.round((Number(first.holdDuration ?? 1.2) + oldIn) * 100) / 100,
+        };
+        params._savedMorphIn = oldIn;
+        params.steps = steps;
+        return {
+          changed: true,
+          clip: {
+            ...clip,
+            manim: {
+              ...clip.manim,
+              params,
+              code: generateCodeFromPreset(presetId, params),
+            },
+          },
+        };
+      }
+    }
+    return { clip, changed: false };
+  }
+
+  if (edge === 'out') {
+    const oldOut = Number(params.outDuration ?? 0.6);
+    if (oldOut > 0.02) {
+      params._savedMorphOut = oldOut;
+      params.outDuration = 0;
+      params.holdDuration = Math.round((Number(params.holdDuration ?? 1.5) + oldOut) * 100) / 100;
+      return {
+        changed: true,
+        clip: {
+          ...clip,
+          manim: {
+            ...clip.manim,
+            params,
+            code: generateCodeFromPreset(presetId, params),
+          },
+        },
+      };
+    }
+  } else {
+    const oldIn = Number(params.inDuration ?? 0.8);
+    if (oldIn > 0.02) {
+      params._savedMorphIn = oldIn;
+      params.inDuration = 0;
+      params.holdDuration = Math.round((Number(params.holdDuration ?? 1.5) + oldIn) * 100) / 100;
+      return {
+        changed: true,
+        clip: {
+          ...clip,
+          manim: {
+            ...clip.manim,
+            params,
+            code: generateCodeFromPreset(presetId, params),
+          },
+        },
+      };
+    }
+  }
+  return { clip, changed: false };
+}
+
+function restoreClipEdgeAfterMorph(
+  clip: TimelineClip,
+  edge: 'in' | 'out'
+): { clip: TimelineClip; changed: boolean } {
+  if (clip.kind !== 'manim' || !clip.manim || clip.manim.mode !== 'preset') {
+    return { clip, changed: false };
+  }
+  const presetId = clip.manim.presetId;
+  if (!presetId) return { clip, changed: false };
+  const params = { ...(clip.manim.params ?? {}) };
+
+  if (presetId === 'equation_morph' && Array.isArray(params.steps) && params.steps.length > 0) {
+    const steps = [...(params.steps as EquationStep[])];
+    if (edge === 'out' && typeof params._savedMorphOut === 'number') {
+      const saved = params._savedMorphOut;
+      delete params._savedMorphOut;
+      const lastIdx = steps.length - 1;
+      const last = steps[lastIdx];
+      if (Number(last.outDuration ?? 0) <= 0.02) {
+        steps[lastIdx] = {
+          ...last,
+          outDuration: saved,
+          holdDuration: Math.max(0.2, Math.round((Number(last.holdDuration ?? 1.2) - saved) * 100) / 100),
+        };
+        params.steps = steps;
+        return {
+          changed: true,
+          clip: {
+            ...clip,
+            manim: { ...clip.manim, params, code: generateCodeFromPreset(presetId, params) },
+          },
+        };
+      }
+    } else if (edge === 'in' && typeof params._savedMorphIn === 'number') {
+      const saved = params._savedMorphIn;
+      delete params._savedMorphIn;
+      const first = steps[0];
+      if (Number(first.inDuration ?? 0) <= 0.02) {
+        steps[0] = {
+          ...first,
+          inDuration: saved,
+          holdDuration: Math.max(0.2, Math.round((Number(first.holdDuration ?? 1.2) - saved) * 100) / 100),
+        };
+        params.steps = steps;
+        return {
+          changed: true,
+          clip: {
+            ...clip,
+            manim: { ...clip.manim, params, code: generateCodeFromPreset(presetId, params) },
+          },
+        };
+      }
+    }
+    return { clip, changed: false };
+  }
+
+  if (edge === 'out' && typeof params._savedMorphOut === 'number') {
+    const saved = params._savedMorphOut;
+    delete params._savedMorphOut;
+    if (Number(params.outDuration ?? 0) <= 0.02) {
+      params.outDuration = saved;
+      params.holdDuration = Math.max(0.2, Math.round((Number(params.holdDuration ?? 1.5) - saved) * 100) / 100);
+      return {
+        changed: true,
+        clip: {
+          ...clip,
+          manim: { ...clip.manim, params, code: generateCodeFromPreset(presetId, params) },
+        },
+      };
+    }
+  } else if (edge === 'in' && typeof params._savedMorphIn === 'number') {
+    const saved = params._savedMorphIn;
+    delete params._savedMorphIn;
+    if (Number(params.inDuration ?? 0) <= 0.02) {
+      params.inDuration = saved;
+      params.holdDuration = Math.max(0.2, Math.round((Number(params.holdDuration ?? 1.5) - saved) * 100) / 100);
+      return {
+        changed: true,
+        clip: {
+          ...clip,
+          manim: { ...clip.manim, params, code: generateCodeFromPreset(presetId, params) },
+        },
+      };
+    }
+  }
+  return { clip, changed: false };
+}
+
 export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   project: createDefaultProject(),
   filePath: null,
@@ -304,11 +637,17 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       playheadTime: 0,
       isPlaying: false,
       selectedClipId: null,
+      selectedTransitionId: null,
     }),
 
-  loadProject: (data, filePath) =>
+  loadProject: (data, filePath) => {
+    const normalized: ProjectData = {
+      ...data,
+      transitions: data.transitions ?? {},
+      markers: data.markers ?? [],
+    };
     set({
-      project: data,
+      project: normalized,
       filePath,
       dirty: false,
       past: [],
@@ -316,7 +655,13 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       playheadTime: 0,
       isPlaying: false,
       selectedClipId: null,
-    }),
+      selectedTransitionId: null,
+    });
+    // Auto-render any Manim clips or morph transitions whose cache files are missing
+    import('../utils/manimRenderTrigger')
+      .then(({ renderAllDirtyManimClips }) => renderAllDirtyManimClips())
+      .catch(() => {});
+  },
 
   markSaved: (filePath) => set({ filePath, dirty: false }),
 
@@ -758,7 +1103,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         (proj) => {
           const clip = proj.clips[clipId];
           if (!clip) return proj;
-          const nextProj: ProjectData = {
+          let nextProj: ProjectData = {
             ...proj,
             clips: {
               ...proj.clips,
@@ -768,6 +1113,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
               },
             },
           };
+          nextProj = enforceGluedSeams(nextProj, clipId);
           nextProj.settings = {
             ...proj.settings,
             duration: recomputeProjectDuration(nextProj),
@@ -904,10 +1250,74 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   addTransition: (input) => {
     const id = createId('trans');
     const duration = clamp(input.duration ?? 1.0, 0.2, 5.0);
+    const clipsToReRender: string[] = [];
+
     set((s) => ({
       ...withHistory(s, (proj) => {
-        const transitions = { ...(proj.transitions ?? {}) };
-        transitions[id] = {
+        const nextTransitions = { ...(proj.transitions ?? {}) };
+        const nextClips = { ...proj.clips };
+
+        // Remove duplicate transition on the exact same seam/edge
+        for (const [tid, existing] of Object.entries(nextTransitions)) {
+          if (
+            input.placement === 'between' &&
+            existing.placement === 'between' &&
+            existing.leftClipId === input.leftClipId &&
+            existing.rightClipId === input.rightClipId
+          ) {
+            delete nextTransitions[tid];
+          } else if (
+            input.placement === 'start' &&
+            existing.placement === 'start' &&
+            existing.rightClipId === input.rightClipId
+          ) {
+            delete nextTransitions[tid];
+          } else if (
+            input.placement === 'end' &&
+            existing.placement === 'end' &&
+            existing.leftClipId === input.leftClipId
+          ) {
+            delete nextTransitions[tid];
+          }
+        }
+
+        let startTime = Math.max(0, Math.round(input.startTime * 1000) / 1000);
+        let finalDuration = duration;
+
+        if (
+          input.placement === 'between' &&
+          input.leftClipId &&
+          input.rightClipId &&
+          nextClips[input.leftClipId] &&
+          nextClips[input.rightClipId]
+        ) {
+          let leftClip = nextClips[input.leftClipId];
+          let rightClip = nextClips[input.rightClipId];
+
+          if (input.kind.startsWith('manim_')) {
+            const supL = suppressClipEdgeForMorph(leftClip, 'out');
+            if (supL.changed) {
+              leftClip = supL.clip;
+              nextClips[leftClip.id] = leftClip;
+              clipsToReRender.push(leftClip.id);
+            }
+            const supR = suppressClipEdgeForMorph(rightClip, 'in');
+            if (supR.changed) {
+              rightClip = supR.clip;
+              nextClips[rightClip.id] = rightClip;
+              clipsToReRender.push(rightClip.id);
+            }
+          }
+
+          const seam = Math.round((leftClip.startTime + leftClip.duration) * 1000) / 1000;
+          finalDuration = Math.max(
+            0.2,
+            Math.min(duration, leftClip.duration + rightClip.duration - 0.1)
+          );
+          startTime = Math.max(0, Math.round((seam - finalDuration / 2) * 1000) / 1000);
+        }
+
+        nextTransitions[id] = {
           id,
           trackId: input.trackId,
           kind: input.kind,
@@ -915,25 +1325,64 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
           placement: input.placement,
           leftClipId: input.leftClipId,
           rightClipId: input.rightClipId,
-          startTime: Math.max(0, Math.round(input.startTime * 1000) / 1000),
-          duration,
+          startTime,
+          duration: finalDuration,
           morphStatus: 'idle',
         };
-        return { ...proj, transitions };
+
+        let nextProj: ProjectData = {
+          ...proj,
+          clips: nextClips,
+          transitions: nextTransitions,
+        };
+
+        if (input.placement === 'between' && input.leftClipId) {
+          nextProj = enforceGluedSeams(nextProj, input.leftClipId);
+        }
+        nextProj.settings = {
+          ...proj.settings,
+          duration: recomputeProjectDuration(nextProj),
+        };
+        return nextProj;
       }),
       selectedTransitionId: id,
       selectedClipId: null,
     }));
+
+    // Auto-render modified clips and Manim morph transition
+    import('../utils/manimRenderTrigger')
+      .then(({ scheduleManimAutoRender, scheduleTransitionMorphAutoRender }) => {
+        for (const cid of clipsToReRender) {
+          scheduleManimAutoRender(cid, 150);
+        }
+        if (input.kind.startsWith('manim_')) {
+          scheduleTransitionMorphAutoRender(id, 100);
+        }
+      })
+      .catch(() => {});
+
     return id;
   },
 
-  updateTransition: (transitionId, patch, recordHistory = true) =>
+  updateTransition: (transitionId, patch, recordHistory = true) => {
+    const durationChanged = patch.duration !== undefined;
     set((s) =>
       withHistory(
         s,
         (proj) => {
           const existing = proj.transitions?.[transitionId];
           if (!existing) return proj;
+          const nextDur = clamp(patch.duration ?? existing.duration, 0.2, 6.0);
+          let nextStart = patch.startTime ?? existing.startTime;
+          if (
+            existing.placement === 'between' &&
+            existing.leftClipId &&
+            proj.clips[existing.leftClipId]
+          ) {
+            const left = proj.clips[existing.leftClipId];
+            const seam = left.startTime + left.duration;
+            nextStart = Math.max(0, Math.round((seam - nextDur / 2) * 1000) / 1000);
+          }
           return {
             ...proj,
             transitions: {
@@ -941,31 +1390,139 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
               [transitionId]: {
                 ...existing,
                 ...patch,
-                duration: clamp(patch.duration ?? existing.duration, 0.2, 6.0),
+                startTime: nextStart,
+                duration: nextDur,
               },
             },
           };
         },
         recordHistory
       )
-    ),
+    );
+    if (durationChanged) {
+      const tr = get().project.transitions?.[transitionId];
+      if (tr?.kind.startsWith('manim_')) {
+        import('../utils/manimRenderTrigger')
+          .then(({ scheduleTransitionMorphAutoRender }) =>
+            scheduleTransitionMorphAutoRender(transitionId, 350)
+          )
+          .catch(() => {});
+      }
+    }
+  },
 
-  deleteTransition: (explicitId) =>
+  deleteTransition: (explicitId) => {
+    const restoredClips: string[] = [];
     set((s) => {
       const targetId = explicitId ?? s.selectedTransitionId;
       if (!targetId) return {};
       const patch = withHistory(s, (proj) => {
-        if (!proj.transitions?.[targetId]) return proj;
+        const target = proj.transitions?.[targetId];
+        if (!target) return proj;
         const nextTransitions = { ...proj.transitions };
         delete nextTransitions[targetId];
-        return { ...proj, transitions: nextTransitions };
+        const nextClips = { ...proj.clips };
+
+        if (target.kind.startsWith('manim_') && target.placement === 'between') {
+          if (target.leftClipId && nextClips[target.leftClipId]) {
+            const resL = restoreClipEdgeAfterMorph(nextClips[target.leftClipId], 'out');
+            if (resL.changed) {
+              nextClips[target.leftClipId] = resL.clip;
+              restoredClips.push(target.leftClipId);
+            }
+          }
+          if (target.rightClipId && nextClips[target.rightClipId]) {
+            const resR = restoreClipEdgeAfterMorph(nextClips[target.rightClipId], 'in');
+            if (resR.changed) {
+              nextClips[target.rightClipId] = resR.clip;
+              restoredClips.push(target.rightClipId);
+            }
+          }
+        }
+
+        return { ...proj, clips: nextClips, transitions: nextTransitions };
       });
       return {
         ...patch,
         selectedTransitionId:
           s.selectedTransitionId === targetId ? null : s.selectedTransitionId,
       };
-    }),
+    });
+    if (restoredClips.length > 0) {
+      import('../utils/manimRenderTrigger')
+        .then(({ scheduleManimAutoRender }) => {
+          for (const cid of restoredClips) scheduleManimAutoRender(cid, 150);
+        })
+        .catch(() => {});
+    }
+  },
+
+  setProjectName: (name) =>
+    set((s) =>
+      withHistory(s, (proj) => ({
+        ...proj,
+        settings: { ...proj.settings, name: name.trim() || 'Untitled Project' },
+      }))
+    ),
+
+  addOrToggleMarkerAtPlayhead: (label) =>
+    set((s) =>
+      withHistory(s, (proj) => {
+        const t = Math.round(s.playheadTime * 100) / 100;
+        const markers = [...(proj.markers ?? [])];
+        const nearIdx = markers.findIndex((m) => Math.abs(m.time - t) <= 0.12);
+        if (nearIdx >= 0 && !label) {
+          markers.splice(nearIdx, 1);
+          return { ...proj, markers };
+        }
+        const nextNum = markers.length + 1;
+        markers.push({
+          id: createId('mkr'),
+          time: t,
+          label: label?.trim() || `M${nextNum}`,
+          color: '#fbbf24',
+        });
+        markers.sort((a, b) => a.time - b.time);
+        return { ...proj, markers };
+      })
+    ),
+
+  moveMarker: (markerId, time, recordHistory = true) =>
+    set((s) =>
+      withHistory(
+        s,
+        (proj) => {
+          const clampedTime = clamp(
+            Math.round(time * 100) / 100,
+            0,
+            proj.settings.duration
+          );
+          const markers = (proj.markers ?? [])
+            .map((m) => (m.id === markerId ? { ...m, time: clampedTime } : m))
+            .sort((a, b) => a.time - b.time);
+          return { ...proj, markers };
+        },
+        recordHistory
+      )
+    ),
+
+  deleteMarker: (markerId) =>
+    set((s) =>
+      withHistory(s, (proj) => ({
+        ...proj,
+        markers: (proj.markers ?? []).filter((m) => m.id !== markerId),
+      }))
+    ),
+
+  renameMarker: (markerId, label) =>
+    set((s) =>
+      withHistory(s, (proj) => ({
+        ...proj,
+        markers: (proj.markers ?? []).map((m) =>
+          m.id === markerId ? { ...m, label: label.trim() || m.label } : m
+        ),
+      }))
+    ),
 
   moveClip: (clipId, targetTrackId, newStartTime, recordHistory = true) =>
     set((s) =>
@@ -976,42 +1533,73 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
           const targetTrack = proj.tracks[targetTrackId];
           if (!clip || !targetTrack || targetTrack.locked) return proj;
 
-          const effectiveTrackId = isClipCompatibleWithTrack(
-            clip.kind,
-            targetTrack.kind
-          )
-            ? targetTrackId
-            : clip.trackId;
+          const chain = getGluedChain(proj, clipId);
+          const isGluedGroup = chain.length > 1;
+
+          // Keep glued chains on their current track unless all clips in the chain fit the target track
+          const allCompatible = chain.every((id) => {
+            const c = proj.clips[id];
+            return c ? isClipCompatibleWithTrack(c.kind, targetTrack.kind) : false;
+          });
+          const effectiveTrackId = allCompatible ? targetTrackId : clip.trackId;
           const resolvedTrack = proj.tracks[effectiveTrackId];
           if (!resolvedTrack || resolvedTrack.locked) return proj;
 
           const sourceTrack = proj.tracks[clip.trackId];
           if (!sourceTrack || sourceTrack.locked) return proj;
 
-          const clampedStart = Math.max(0, Math.round(newStartTime * 1000) / 1000);
-          const updatedClip: TimelineClip = {
-            ...clip,
-            trackId: effectiveTrackId,
-            startTime: clampedStart,
-          };
+          const headClip = proj.clips[chain[0]] ?? clip;
+          const rawDelta = newStartTime - clip.startTime;
+          const clampedDelta = Math.max(-headClip.startTime, rawDelta);
+
+          const nextClips = { ...proj.clips };
+          const chainSet = new Set(chain);
+
+          for (const cid of chain) {
+            const c = nextClips[cid];
+            if (!c) continue;
+            nextClips[cid] = {
+              ...c,
+              trackId: effectiveTrackId,
+              startTime: Math.max(0, Math.round((c.startTime + clampedDelta) * 1000) / 1000),
+            };
+          }
 
           const nextTracks = { ...proj.tracks };
           if (clip.trackId !== effectiveTrackId) {
             nextTracks[clip.trackId] = {
               ...sourceTrack,
-              clipIds: sourceTrack.clipIds.filter((id) => id !== clipId),
+              clipIds: sourceTrack.clipIds.filter((id) => !chainSet.has(id)),
             };
             nextTracks[effectiveTrackId] = {
               ...resolvedTrack,
-              clipIds: [...resolvedTrack.clipIds, clipId],
+              clipIds: [...resolvedTrack.clipIds, ...chain],
             };
           }
 
-          const nextProject: ProjectData = {
+          const nextTransitions = { ...(proj.transitions ?? {}) };
+          for (const [tid, tr] of Object.entries(nextTransitions)) {
+            const touchesChain =
+              (tr.leftClipId && chainSet.has(tr.leftClipId)) ||
+              (tr.rightClipId && chainSet.has(tr.rightClipId));
+            if (touchesChain) {
+              nextTransitions[tid] = {
+                ...tr,
+                trackId: effectiveTrackId,
+                startTime: Math.max(0, Math.round((tr.startTime + clampedDelta) * 1000) / 1000),
+              };
+            }
+          }
+
+          let nextProject: ProjectData = {
             ...proj,
-            clips: { ...proj.clips, [clipId]: updatedClip },
+            clips: nextClips,
             tracks: nextTracks,
+            transitions: nextTransitions,
           };
+          if (isGluedGroup) {
+            nextProject = enforceGluedSeams(nextProject, clipId);
+          }
           nextProject.settings = {
             ...proj.settings,
             duration: recomputeProjectDuration(nextProject),
@@ -1054,7 +1642,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
             nextDuration = clip.duration + applied;
           }
 
-          const nextProject: ProjectData = {
+          let nextProject: ProjectData = {
             ...proj,
             clips: {
               ...proj.clips,
@@ -1066,6 +1654,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
               },
             },
           };
+          nextProject = enforceGluedSeams(nextProject, clipId);
           nextProject.settings = {
             ...proj.settings,
             duration: recomputeProjectDuration(nextProject),

@@ -5,6 +5,7 @@ import { PreviewMonitorPanel } from './components/preview/PreviewMonitorPanel';
 import { InspectorPanel } from './components/inspector/InspectorPanel';
 import { TimelinePanel } from './components/timeline/TimelinePanel';
 import { useProjectStore } from './store/projectStore';
+import { validateProjectData } from './utils/projectIO';
 
 export const App: React.FC = () => {
   const [timelineHeight, setTimelineHeight] = useState(290);
@@ -71,6 +72,9 @@ export const App: React.FC = () => {
         state.toggleClipDisabled();
       } else if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey) {
         state.setSnapEnabled(!state.snapEnabled);
+      } else if (e.key.toLowerCase() === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        state.addOrToggleMarkerAtPlayhead();
       } else if ((e.ctrlKey || e.metaKey) && e.key === 'Home') {
         e.preventDefault();
         state.centerClipOnCanvas();
@@ -87,12 +91,24 @@ export const App: React.FC = () => {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         window.manimora
-          ?.saveProjectDialog(state.project, state.filePath)
+          ?.saveProjectDialog(state.project, state.filePath, e.shiftKey)
           .then((res) => {
             if (!res.canceled && res.filePath) {
               state.markSaved(res.filePath);
             }
           });
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        window.manimora?.openProjectDialog().then((res) => {
+          if (!res.canceled && res.data && validateProjectData(res.data)) {
+            state.loadProject(res.data, res.filePath ?? null);
+          }
+        });
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        if (!state.dirty || window.confirm('Start a new project? Unsaved changes will be lost.')) {
+          state.newProject();
+        }
       }
     };
 

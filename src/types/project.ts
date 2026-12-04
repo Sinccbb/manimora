@@ -198,6 +198,14 @@ export interface ProjectSettings {
   backgroundColor: string;
 }
 
+export interface TimelineMarker {
+  id: string;
+  /** Time position on timeline in seconds */
+  time: number;
+  label: string;
+  color?: string;
+}
+
 export interface ProjectData {
   schemaVersion: 1;
   settings: ProjectSettings;
@@ -206,6 +214,7 @@ export interface ProjectData {
   trackOrder: string[];
   clips: Record<string, TimelineClip>;
   transitions?: Record<string, TimelineTransition>;
+  markers?: TimelineMarker[];
 }
 
 export interface ProjectDocument {

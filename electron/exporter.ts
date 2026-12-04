@@ -138,16 +138,27 @@ export async function exportProjectToMp4(
 
     const allTransitions = Object.values(project.transitions ?? {});
     const fadeFilters: string[] = [];
+    let visibleStart = clip.startTime;
+    let visibleEnd = clip.startTime + clip.duration;
+
     for (const tr of allTransitions) {
-      if (tr.rightClipId === clip.id && !tr.renderedMorphPath) {
-        fadeFilters.push(
-          `fade=t=in:st=${tr.startTime.toFixed(3)}:d=${tr.duration.toFixed(3)}:alpha=1`
-        );
+      if (tr.rightClipId === clip.id) {
+        if (tr.renderedMorphPath) {
+          visibleStart = Math.max(visibleStart, tr.startTime + tr.duration);
+        } else {
+          fadeFilters.push(
+            `fade=t=in:st=${tr.startTime.toFixed(3)}:d=${tr.duration.toFixed(3)}:alpha=1`
+          );
+        }
       }
-      if (tr.leftClipId === clip.id && !tr.renderedMorphPath) {
-        fadeFilters.push(
-          `fade=t=out:st=${tr.startTime.toFixed(3)}:d=${tr.duration.toFixed(3)}:alpha=1`
-        );
+      if (tr.leftClipId === clip.id) {
+        if (tr.renderedMorphPath) {
+          visibleEnd = Math.min(visibleEnd, tr.startTime);
+        } else {
+          fadeFilters.push(
+            `fade=t=out:st=${tr.startTime.toFixed(3)}:d=${tr.duration.toFixed(3)}:alpha=1`
+          );
+        }
       }
     }
     const fadeChain = fadeFilters.length > 0 ? `,${fadeFilters.join(',')}` : '';
@@ -156,12 +167,13 @@ export async function exportProjectToMp4(
       `[${inputIdx}:v]${trimFilter},scale=${scaledW}:${scaledH}:force_original_aspect_ratio=decrease,format=rgba,colorchannelmixer=aa=${opacity.toFixed(2)}${fadeChain}[${prepLabel}]`
     );
 
-    const endTime = (clip.startTime + clip.duration).toFixed(3);
+    const enableStart = visibleStart.toFixed(3);
+    const endTime = Math.max(visibleStart, visibleEnd).toFixed(3);
     const ox = Math.round(clip.transform.x);
     const oy = Math.round(clip.transform.y);
 
     filterParts.push(
-      `[${lastVideoLabel}][${prepLabel}]overlay=x=(W-w)/2+(${ox}):y=(H-h)/2+(${oy}):enable='between(t,${clip.startTime.toFixed(3)},${endTime})':eof_action=pass[${outLabel}]`
+      `[${lastVideoLabel}][${prepLabel}]overlay=x=(W-w)/2+(${ox}):y=(H-h)/2+(${oy}):enable='between(t,${enableStart},${endTime})':eof_action=pass[${outLabel}]`
     );
 
     lastVideoLabel = outLabel;

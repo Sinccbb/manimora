@@ -82,6 +82,7 @@ export function createDefaultProject(name = 'Untitled Project'): ProjectData {
     trackOrder: [v2Id, v1Id, a1Id],
     clips: {},
     transitions: {},
+    markers: [],
   };
 }
 

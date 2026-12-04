@@ -119,7 +119,8 @@ export interface ElectronAPI {
   openMediaDialog: () => Promise<OpenMediaResult>;
   saveProjectDialog: (
     data: ProjectData,
-    currentPath: string | null
+    currentPath: string | null,
+    saveAs?: boolean
   ) => Promise<SaveProjectResult>;
   openProjectDialog: () => Promise<LoadProjectResult>;
   chooseExportPathDialog: (defaultName: string) => Promise<{

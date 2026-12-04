@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link2, Loader2, X } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import type { TimelineTransition } from '../../types/project';
 import { formatTimecode } from '../../utils/time';
@@ -21,6 +22,7 @@ export const TransitionPill: React.FC<TransitionPillProps> = ({
   const selectTransition = useProjectStore((s) => s.selectTransition);
   const pushHistory = useProjectStore((s) => s.pushHistory);
   const updateTransition = useProjectStore((s) => s.updateTransition);
+  const deleteTransition = useProjectStore((s) => s.deleteTransition);
 
   const isSelected = selectedTransitionId === transition.id;
   const isManim = transition.kind.startsWith('manim_');
@@ -91,12 +93,18 @@ export const TransitionPill: React.FC<TransitionPillProps> = ({
       }}
       onClick={(e) => e.stopPropagation()}
       style={{ left: `${left}px`, width: `${width}px` }}
-      title={`${transition.name} (${transition.duration.toFixed(2)}s)`}
-      className={`absolute top-2 bottom-2 rounded-full border flex items-center justify-between overflow-visible cursor-pointer z-20 transition-shadow ${
+      title={`${transition.name} (${transition.duration.toFixed(2)}s)${
+        transition.placement === 'between'
+          ? ' — Gluing 2 clips together (Delete transition to separate)'
+          : ''
+      }`}
+      className={`group absolute top-3.5 bottom-3.5 rounded-full border flex items-center justify-between overflow-visible cursor-pointer z-30 transition-shadow ${
         isManim
-          ? 'bg-emerald-500/80 border-emerald-200 text-zinc-950'
-          : 'bg-purple-500/80 border-purple-200 text-white'
-      } ${isSelected ? 'ring-2 ring-white shadow-lg' : 'opacity-90 hover:opacity-100'}`}
+          ? transition.morphStatus === 'error'
+            ? 'bg-rose-500/85 border-rose-200 text-white'
+            : 'bg-emerald-500/90 border-emerald-200 text-zinc-950'
+          : 'bg-purple-500/85 border-purple-200 text-white'
+      } ${isSelected ? 'ring-2 ring-white shadow-lg' : 'opacity-95 hover:opacity-100'}`}
     >
       {resizingTooltip && (
         <div className="absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-zinc-950 border border-zinc-700 text-[10px] font-mono text-teal-300 whitespace-nowrap shadow-lg pointer-events-none z-50">
@@ -106,16 +114,36 @@ export const TransitionPill: React.FC<TransitionPillProps> = ({
 
       <div
         onMouseDown={(e) => startResize(e, 'left')}
-        className="w-2 h-full cursor-ew-resize hover:bg-white/40 rounded-l-full shrink-0"
+        className="w-1.5 h-full cursor-ew-resize hover:bg-white/40 rounded-l-full shrink-0"
       />
       <div className="flex-1 min-w-0 px-1 flex items-center justify-center gap-1 pointer-events-none">
-        <span className="text-[10px] font-semibold truncate">
+        {transition.morphStatus === 'rendering' ? (
+          <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0" />
+        ) : transition.placement === 'between' ? (
+          <Link2 className="w-2.5 h-2.5 shrink-0" />
+        ) : null}
+        <span className="text-[9px] font-semibold truncate">
           {transition.name.split(' ')[0]}
         </span>
       </div>
+      {!locked && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            deleteTransition(transition.id);
+          }}
+          title="Remove Transition & Unglue Clips"
+          className={`w-3.5 h-3.5 rounded-full bg-black/50 hover:bg-rose-500 text-white items-center justify-center shrink-0 mr-0.5 ${
+            isSelected ? 'flex' : 'hidden group-hover:flex'
+          }`}
+        >
+          <X className="w-2.5 h-2.5" />
+        </button>
+      )}
       <div
         onMouseDown={(e) => startResize(e, 'right')}
-        className="w-2 h-full cursor-ew-resize hover:bg-white/40 rounded-r-full shrink-0"
+        className="w-1.5 h-full cursor-ew-resize hover:bg-white/40 rounded-r-full shrink-0"
       />
     </div>
   );

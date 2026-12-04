@@ -43,20 +43,24 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   );
 
   const resolveDropTarget = (dropTime: number, transDur: number) => {
-    // 1. Check seam between two adjacent clips (within 0.6s)
+    // 1. Check space/seam between any two adjacent clips on this track (acts like magnetic glue!)
     for (let i = 0; i < trackClips.length - 1; i++) {
       const left = trackClips[i];
       const right = trackClips[i + 1];
       const leftEnd = left.startTime + left.duration;
-      const gap = Math.abs(right.startTime - leftEnd);
-      const seamTime = (leftEnd + right.startTime) / 2;
-      if (gap <= 0.6 && Math.abs(dropTime - seamTime) <= Math.max(0.8, transDur)) {
+      const rightStart = right.startTime;
+      const margin = Math.max(0.8, transDur);
+      if (
+        dropTime >= leftEnd - margin &&
+        dropTime <= rightStart + margin &&
+        rightStart - leftEnd <= 30
+      ) {
         return {
           placement: 'between' as const,
           leftClipId: left.id,
           rightClipId: right.id,
-          startTime: Math.max(0, seamTime - transDur / 2),
-          indicatorTime: seamTime,
+          startTime: Math.max(0, leftEnd - transDur / 2),
+          indicatorTime: leftEnd,
         };
       }
     }

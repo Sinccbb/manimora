@@ -19,7 +19,7 @@ import { useProjectStore } from '../../store/projectStore';
 import { MANIM_PRESETS } from '../../utils/manimPresets';
 import { triggerManimRenderNow } from '../../utils/manimRenderTrigger';
 import { formatDurationShort } from '../../utils/time';
-import { TRANSITION_PRESETS } from '../../utils/transitions';
+import { TRANSITION_PRESETS, type TransitionPreset } from '../../utils/transitions';
 
 type MediaTab = 'manim' | 'media' | 'stock' | 'audio' | 'transitions' | 'text';
 
@@ -80,6 +80,92 @@ export const MediaLibraryPanel: React.FC = () => {
   const addClipFromAsset = useProjectStore((s) => s.addClipFromAsset);
   const addManimClipFromPreset = useProjectStore((s) => s.addManimClipFromPreset);
   const addTextClip = useProjectStore((s) => s.addTextClip);
+  const addTransition = useProjectStore((s) => s.addTransition);
+
+  const handleQuickApplyTransition = (preset: TransitionPreset) => {
+    const state = useProjectStore.getState();
+    const { project, playheadTime, selectedClipId } = state;
+
+    // Prefer track of selected clip, otherwise first visual track with >= 2 clips, else >= 1 clip
+    const visualTrackIds = project.trackOrder.filter(
+      (tid) => project.tracks[tid] && project.tracks[tid].kind !== 'audio' && !project.tracks[tid].locked
+    );
+
+    let chosenTrackId: string | null = null;
+    if (selectedClipId && project.clips[selectedClipId]) {
+      const trk = project.tracks[project.clips[selectedClipId].trackId];
+      if (trk && trk.kind !== 'audio' && !trk.locked) chosenTrackId = trk.id;
+    }
+    if (!chosenTrackId) {
+      chosenTrackId =
+        visualTrackIds.find((tid) => project.tracks[tid].clipIds.length >= 2) ??
+        visualTrackIds.find((tid) => project.tracks[tid].clipIds.length >= 1) ??
+        null;
+    }
+    if (!chosenTrackId) return;
+
+    const trackClips = project.tracks[chosenTrackId].clipIds
+      .map((cid) => project.clips[cid])
+      .filter(Boolean)
+      .sort((a, b) => a.startTime - b.startTime);
+
+    if (trackClips.length >= 2) {
+      // Find the seam closest to playheadTime (or right after selectedClipId)
+      let bestIdx = 0;
+      if (selectedClipId) {
+        const sIdx = trackClips.findIndex((c) => c.id === selectedClipId);
+        if (sIdx >= 0 && sIdx < trackClips.length - 1) {
+          bestIdx = sIdx;
+        } else if (sIdx === trackClips.length - 1) {
+          bestIdx = sIdx - 1;
+        }
+      } else {
+        let minDist = Number.POSITIVE_INFINITY;
+        for (let i = 0; i < trackClips.length - 1; i++) {
+          const seam =
+            (trackClips[i].startTime +
+              trackClips[i].duration +
+              trackClips[i + 1].startTime) /
+            2;
+          const d = Math.abs(playheadTime - seam);
+          if (d < minDist) {
+            minDist = d;
+            bestIdx = i;
+          }
+        }
+      }
+      const left = trackClips[bestIdx];
+      const right = trackClips[bestIdx + 1];
+      const seam = left.startTime + left.duration;
+      addTransition({
+        trackId: chosenTrackId,
+        kind: preset.kind,
+        name: preset.name,
+        placement: 'between',
+        leftClipId: left.id,
+        rightClipId: right.id,
+        startTime: Math.max(0, seam - preset.defaultDuration / 2),
+        duration: preset.defaultDuration,
+      });
+      return;
+    }
+
+    if (trackClips.length === 1) {
+      const only = trackClips[0];
+      addTransition({
+        trackId: chosenTrackId,
+        kind: preset.kind,
+        name: preset.name,
+        placement: 'end',
+        leftClipId: only.id,
+        startTime: Math.max(
+          only.startTime,
+          only.startTime + only.duration - preset.defaultDuration
+        ),
+        duration: preset.defaultDuration,
+      });
+    }
+  };
 
   const handleImport = async () => {
     if (!window.manimora) return;
@@ -443,7 +529,7 @@ export const MediaLibraryPanel: React.FC = () => {
         {activeTab === 'transitions' && (
           <div className="space-y-4">
             <p className="text-[11px] text-zinc-400 leading-relaxed">
-              Drag any transition onto the start/end of a clip, or directly between two adjacent clips on the timeline.
+              Drag a transition between two clips (or click <strong className="text-zinc-200">+ Glue</strong>) to snap and glue them together seamlessly. Delete the transition anytime to separate them again.
             </p>
 
             <div className="space-y-1.5">
@@ -455,6 +541,7 @@ export const MediaLibraryPanel: React.FC = () => {
                   <div
                     key={t.kind}
                     draggable
+                    onDoubleClick={() => handleQuickApplyTransition(t)}
                     onDragStart={(e) => {
                       e.dataTransfer.setData(
                         'application/manimora-transition',
@@ -463,14 +550,27 @@ export const MediaLibraryPanel: React.FC = () => {
                       e.dataTransfer.effectAllowed = 'copy';
                     }}
                     title={t.description}
-                    className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-purple-500/60 cursor-grab active:cursor-grabbing transition-colors"
+                    className="p-2 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-purple-500/60 cursor-grab active:cursor-grabbing transition-colors flex items-center justify-between gap-1"
                   >
-                    <div className="text-[11px] font-medium text-zinc-100 truncate">
-                      {t.name}
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-medium text-zinc-100 truncate">
+                        {t.name}
+                      </div>
+                      <div className="text-[10px] text-zinc-500 truncate">
+                        {t.defaultDuration.toFixed(1)}s
+                      </div>
                     </div>
-                    <div className="text-[10px] text-zinc-500 truncate">
-                      {t.defaultDuration.toFixed(1)}s
-                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleQuickApplyTransition(t);
+                      }}
+                      title="Glue nearest two clips with this transition"
+                      className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-purple-500 hover:text-white text-[10px] text-zinc-300 shrink-0"
+                    >
+                      + Glue
+                    </button>
                   </div>
                 ))}
               </div>
@@ -485,6 +585,7 @@ export const MediaLibraryPanel: React.FC = () => {
                   <div
                     key={t.kind}
                     draggable
+                    onDoubleClick={() => handleQuickApplyTransition(t)}
                     onDragStart={(e) => {
                       e.dataTransfer.setData(
                         'application/manimora-transition',
@@ -492,16 +593,29 @@ export const MediaLibraryPanel: React.FC = () => {
                       );
                       e.dataTransfer.effectAllowed = 'copy';
                     }}
-                    className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-teal-500/70 cursor-grab active:cursor-grabbing transition-colors"
+                    className="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-teal-500/70 cursor-grab active:cursor-grabbing transition-colors flex items-center justify-between gap-2"
                   >
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-zinc-100 truncate">
-                        {t.name}
-                      </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-zinc-100 truncate">
+                          {t.name}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-zinc-400 mt-0.5 leading-snug">
+                        {t.description}
+                      </p>
                     </div>
-                    <p className="text-[10px] text-zinc-400 mt-0.5 leading-snug">
-                      {t.description}
-                    </p>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleQuickApplyTransition(t);
+                      }}
+                      title="Auto-morph & glue two Manim clips"
+                      className="px-2 py-1 rounded bg-teal-500/20 hover:bg-teal-500 hover:text-zinc-950 border border-teal-500/40 text-teal-200 text-[10px] font-semibold shrink-0 transition-colors"
+                    >
+                      + Glue
+                    </button>
                   </div>
                 ))}
               </div>

@@ -32,7 +32,6 @@ import {
   saveAIConfig,
 } from '../../utils/aiManim';
 import { hasKeyframeNear } from '../../utils/keyframes';
-import { generateManimMorphCode } from '../../utils/manimMorph';
 import {
   generateCodeFromPreset,
   getStepTiming,
@@ -41,6 +40,7 @@ import {
 import {
   scheduleManimAutoRender,
   triggerManimRenderNow,
+  triggerTransitionMorphRender,
 } from '../../utils/manimRenderTrigger';
 
 type InspectorTab = 'easy' | 'code' | 'text' | 'transform' | 'audio';
@@ -90,7 +90,6 @@ export const InspectorPanel: React.FC = () => {
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
   const selectedTransitionId = useProjectStore((s) => s.selectedTransitionId);
   const playheadTime = useProjectStore((s) => s.playheadTime);
-  const project = useProjectStore((s) => s.project);
   const clip = useProjectStore((s) =>
     s.selectedClipId ? s.project.clips[s.selectedClipId] : undefined
   );
@@ -152,37 +151,7 @@ export const InspectorPanel: React.FC = () => {
   if (selectedTransition && selectedTransitionId) {
     const isManimMorph = selectedTransition.kind.startsWith('manim_');
     const handleRenderMorph = async () => {
-      if (!window.manimora) return;
-      const leftClip = selectedTransition.leftClipId
-        ? project.clips[selectedTransition.leftClipId]
-        : undefined;
-      const rightClip = selectedTransition.rightClipId
-        ? project.clips[selectedTransition.rightClipId]
-        : undefined;
-      const code = generateManimMorphCode(
-        selectedTransition.kind,
-        leftClip,
-        rightClip,
-        selectedTransition.duration
-      );
-      updateTransition(selectedTransitionId, { morphStatus: 'rendering' }, false);
-      const res = await window.manimora.renderManimClip({
-        clipId: selectedTransitionId,
-        code,
-        quality: 'draft',
-        width: project.settings.width,
-        height: project.settings.height,
-        fps: project.settings.fps,
-      });
-      if (res.success && res.outputPath) {
-        updateTransition(
-          selectedTransitionId,
-          { morphStatus: 'ready', renderedMorphPath: res.outputPath },
-          false
-        );
-      } else {
-        updateTransition(selectedTransitionId, { morphStatus: 'error' }, false);
-      }
+      await triggerTransitionMorphRender(selectedTransitionId, 'draft');
     };
 
     return (
@@ -241,10 +210,25 @@ export const InspectorPanel: React.FC = () => {
             />
           </label>
 
+          {selectedTransition.placement === 'between' && (
+            <div className="p-2.5 rounded-lg bg-teal-500/10 border border-teal-500/30 text-[11px] text-teal-200 space-y-2">
+              <p className="leading-relaxed">
+                <strong>Clips Glued Together:</strong> Both connected clips move and ripple as one unit on the timeline. Delete this transition anytime to separate them again.
+              </p>
+              <button
+                type="button"
+                onClick={() => deleteTransition(selectedTransitionId)}
+                className="w-full py-1.5 px-2.5 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-[11px] font-medium"
+              >
+                Unglue &amp; Remove Transition
+              </button>
+            </div>
+          )}
+
           {isManimMorph && (
             <div className="space-y-2 pt-2 border-t border-zinc-800">
               <p className="text-[11px] text-zinc-400 leading-relaxed">
-                Smart Math Morph auto-splits LaTeX tokens between adjacent clips without <code className="text-teal-300">key_map</code>.
+                Smart Math Morph automatically reads both clips&apos; formulas, titles, colors, and positions and morphs them seamlessly.
               </p>
               <button
                 onClick={handleRenderMorph}
@@ -254,7 +238,9 @@ export const InspectorPanel: React.FC = () => {
                 <Sparkles className="w-3.5 h-3.5" />
                 {selectedTransition.morphStatus === 'rendering'
                   ? 'Rendering Morph...'
-                  : 'Render Math Morph Preview'}
+                  : selectedTransition.morphStatus === 'ready'
+                    ? 'Re-Render Math Morph'
+                    : 'Render Math Morph Preview'}
               </button>
             </div>
           )}
@@ -310,7 +296,7 @@ export const InspectorPanel: React.FC = () => {
       key === 'outDuration'
     ) {
       const total =
-        Math.max(0.1, Number(nextParams.inDuration ?? 0.8)) +
+        Math.max(0, Number(nextParams.inDuration ?? 0.8)) +
         Math.max(0, Number(nextParams.holdDuration ?? 1.5)) +
         Math.max(0, Number(nextParams.outDuration ?? 0.6));
       useProjectStore

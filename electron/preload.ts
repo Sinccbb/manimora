@@ -12,8 +12,11 @@ import type { ProjectData } from '../src/types/project';
 
 const api: ElectronAPI = {
   openMediaDialog: () => ipcRenderer.invoke('media:open-dialog'),
-  saveProjectDialog: (data: ProjectData, currentPath: string | null) =>
-    ipcRenderer.invoke('project:save', { data, currentPath }),
+  saveProjectDialog: (
+    data: ProjectData,
+    currentPath: string | null,
+    saveAs?: boolean
+  ) => ipcRenderer.invoke('project:save', { data, currentPath, saveAs }),
   openProjectDialog: () => ipcRenderer.invoke('project:open'),
   chooseExportPathDialog: (defaultName: string) =>
     ipcRenderer.invoke('export:choose-path', defaultName),

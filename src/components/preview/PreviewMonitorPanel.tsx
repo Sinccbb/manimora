@@ -7,18 +7,30 @@ import {
   Minimize2,
   Pause,
   Play,
+  Plus,
   RefreshCw,
   RotateCw,
   SkipBack,
+  Smartphone,
   Sparkles,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
-import type { ContentBounds, TimelineClip } from '../../types/project';
+import type {
+  ContentBounds,
+  EquationStep,
+  ManimParamValue,
+  TimelineClip,
+  TimelineTransition,
+} from '../../types/project';
 import {
   evaluateClipTransformAtTime,
   evaluateClipVolumeAtTime,
 } from '../../utils/keyframes';
-import { generateCodeFromPreset, MANIM_PRESETS } from '../../utils/manimPresets';
+import {
+  generateCodeFromPreset,
+  getStepTiming,
+  MANIM_PRESETS,
+} from '../../utils/manimPresets';
 import { scheduleManimAutoRender, triggerManimRenderNow } from '../../utils/manimRenderTrigger';
 import { formatTimecode } from '../../utils/time';
 
@@ -30,6 +42,88 @@ interface SnapGuide {
 }
 
 const SNAP_THRESHOLD_PX = 10;
+
+function prettifyLatexForInstantPreview(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/\\left\s*([([{|])/g, '$1')
+    .replace(/\\right\s*([)\]}|])/g, '$1')
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)')
+    .replace(/\\sqrt\{([^{}]+)\}/g, '√($1)')
+    .replace(/\\pi\b/g, 'π')
+    .replace(/\\theta\b/g, 'θ')
+    .replace(/\\alpha\b/g, 'α')
+    .replace(/\\beta\b/g, 'β')
+    .replace(/\\Delta\b/g, 'Δ')
+    .replace(/\\infty\b/g, '∞')
+    .replace(/\\approx\b/g, '≈')
+    .replace(/\\neq\b/g, '≠')
+    .replace(/\\leq\b/g, '≤')
+    .replace(/\\geq\b/g, '≥')
+    .replace(/\\pm\b/g, '±')
+    .replace(/\\cdot\b/g, '·')
+    .replace(/\\times\b/g, '×')
+    .replace(/\\Rightarrow\b/g, '⇒')
+    .replace(/\\quad\b/g, '  ')
+    .replace(/\^2\b/g, '²')
+    .replace(/\^3\b/g, '³')
+    .replace(/\*\*2\b/g, '²')
+    .replace(/\*\*3\b/g, '³')
+    .replace(/\*\*/g, '^')
+    .replace(/[{}]/g, '')
+    .trim();
+}
+
+function getInstantManimPreviewText(clip: TimelineClip): {
+  title?: string;
+  formula: string;
+} {
+  const m = clip.manim;
+  if (!m) return { formula: clip.name };
+  const p = m.params ?? {};
+  const pid = m.presetId;
+
+  if (pid === 'formula_callout') {
+    return {
+      title: String(p.title ?? '').trim() || undefined,
+      formula: prettifyLatexForInstantPreview(String(p.formula || 'a^2 + b^2 = c^2')),
+    };
+  }
+  if (pid === 'equation_morph') {
+    const steps = Array.isArray(p.steps) ? (p.steps as EquationStep[]) : [];
+    const first = steps[0]?.latex || String(p.step1 || 'x^2 + 2x = 8');
+    return {
+      title: steps.length > 1 ? `${steps.length} Equation Steps` : undefined,
+      formula: prettifyLatexForInstantPreview(first),
+    };
+  }
+  if (pid === 'dynamic_variable') {
+    return {
+      formula: prettifyLatexForInstantPreview(
+        String(p.headerLatex || p.expression || '(1 + 1/n)^n')
+      ),
+    };
+  }
+  if (pid === 'function_plot') {
+    return {
+      title: 'Curve Plot',
+      formula: prettifyLatexForInstantPreview(String(p.label || p.expression || 'y = x^2')),
+    };
+  }
+  if (pid === 'geometry_scene') {
+    return {
+      title: String(p.title ?? '').trim() || 'Geometry',
+      formula: prettifyLatexForInstantPreview(String(p.bottomFormula || 'a^2 + b^2 = c^2')),
+    };
+  }
+  if (pid === 'bar_chart') {
+    return {
+      title: String(p.title || 'Chart'),
+      formula: String(p.values || '20, 45, 35, 70'),
+    };
+  }
+  return { formula: clip.name };
+}
 
 function getClipTightBounds(clip: TimelineClip): ContentBounds {
   if (clip.kind === 'manim') {
@@ -67,11 +161,14 @@ export const PreviewMonitorPanel: React.FC = () => {
 
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const morphVideoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
   const textElRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [activeGuides, setActiveGuides] = useState<SnapGuide[]>([]);
   const [editingTextClipId, setEditingTextClipId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showSafeZone, setShowSafeZone] = useState(false);
+  const [quickEqStepIdx, setQuickEqStepIdx] = useState(0);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 0,
     height: 0,
@@ -440,6 +537,40 @@ export const PreviewMonitorPanel: React.FC = () => {
     );
   }, [project.transitions, playheadTime]);
 
+  const syncTransitionVideo = (
+    el: HTMLVideoElement,
+    tr: TimelineTransition,
+    currentPlayhead: number,
+    playing: boolean
+  ) => {
+    let targetTime = Math.max(0, currentPlayhead - tr.startTime);
+    if (Number.isFinite(el.duration) && el.duration > 0) {
+      targetTime = Math.min(targetTime, Math.max(0, el.duration - 0.03));
+    }
+    const driftThreshold = playing ? 0.22 : 0.03;
+    if (
+      el.readyState >= 1 &&
+      !el.seeking &&
+      Math.abs(el.currentTime - targetTime) > driftThreshold
+    ) {
+      el.currentTime = targetTime;
+    }
+    if (playing && el.paused && el.readyState >= 2) {
+      el.play().catch(() => {});
+    } else if (!playing && !el.paused) {
+      el.pause();
+    }
+  };
+
+  useEffect(() => {
+    for (const tr of activeTransitions) {
+      if (!tr.renderedMorphPath) continue;
+      const el = morphVideoRefs.current[tr.id];
+      if (!el) continue;
+      syncTransitionVideo(el, tr, playheadTime, isPlaying);
+    }
+  }, [activeTransitions, playheadTime, isPlaying]);
+
   const frameStep = 1 / (project.settings.fps || 30);
   const hasAnyClips = Object.keys(project.clips).length > 0;
   const aspectRatio = project.settings.width / project.settings.height;
@@ -557,6 +688,19 @@ export const PreviewMonitorPanel: React.FC = () => {
               Full
             </button>
           </div>
+
+          <button
+            onClick={() => setShowSafeZone(!showSafeZone)}
+            title="Toggle TikTok / Reels / Shorts UI Safe Zone Guide"
+            className={`px-2 py-0.5 rounded border text-[11px] flex items-center gap-1 transition-colors ${
+              showSafeZone
+                ? 'bg-teal-500/20 border-teal-500/50 text-teal-200'
+                : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Smartphone className="w-3 h-3" />
+            Safe Zone
+          </button>
 
           <button
             onClick={() => setIsFullscreen(!isFullscreen)}
@@ -677,7 +821,13 @@ export const PreviewMonitorPanel: React.FC = () => {
                   );
                   const isIncoming = tr.rightClipId === clip.id;
 
-                  if (tr.kind === 'fade' || tr.kind === 'dissolve') {
+                  if (tr.kind.startsWith('manim_')) {
+                    if (tr.renderedMorphPath) {
+                      trOpacity = 0;
+                    } else {
+                      trOpacity *= isIncoming ? p : 1 - p;
+                    }
+                  } else if (tr.kind === 'fade' || tr.kind === 'dissolve') {
                     trOpacity *= isIncoming ? p : 1 - p;
                   } else if (tr.kind === 'blur_dissolve') {
                     trOpacity *= isIncoming ? p : 1 - p;
@@ -746,43 +896,64 @@ export const PreviewMonitorPanel: React.FC = () => {
                       />
                     ) : clip.kind === 'manim' ? (
                       clip.manim?.outputPath && window.manimora ? (
-                        <video
-                          key={clip.manim.outputPath}
-                          ref={(el) => {
-                            videoRefs.current[clip.id] = el;
-                          }}
-                          src={window.manimora.toMediaUrl(clip.manim.outputPath)}
-                          className="w-full h-full object-contain pointer-events-none"
-                          preload="auto"
-                          playsInline
-                          muted
-                          onLoadedMetadata={(e) => {
-                            const st = useProjectStore.getState();
-                            syncMediaElement(e.currentTarget, clip, st.playheadTime, st.isPlaying, false);
-                          }}
-                          onCanPlay={(e) => {
-                            const st = useProjectStore.getState();
-                            if (st.isPlaying && e.currentTarget.paused) {
-                              e.currentTarget.play().catch(() => {});
-                            }
-                          }}
-                        />
-                      ) : (
-                        <div className="px-4 py-2.5 rounded-xl bg-teal-500/15 border border-teal-400/50 backdrop-blur-sm flex items-center gap-2 text-teal-200 pointer-events-none">
-                          {clip.manim?.renderStatus === 'rendering' ? (
-                            <Loader2 className="w-4 h-4 animate-spin text-teal-300" />
-                          ) : (
-                            <Sparkles className="w-4 h-4 text-teal-300" />
+                        <div className="relative w-full h-full flex items-center justify-center pointer-events-none">
+                          <video
+                            key={clip.manim.outputPath}
+                            ref={(el) => {
+                              videoRefs.current[clip.id] = el;
+                            }}
+                            src={window.manimora.toMediaUrl(clip.manim.outputPath)}
+                            className="w-full h-full object-contain pointer-events-none"
+                            preload="auto"
+                            playsInline
+                            muted
+                            onLoadedMetadata={(e) => {
+                              const st = useProjectStore.getState();
+                              syncMediaElement(e.currentTarget, clip, st.playheadTime, st.isPlaying, false);
+                            }}
+                            onCanPlay={(e) => {
+                              const st = useProjectStore.getState();
+                              if (st.isPlaying && e.currentTarget.paused) {
+                                e.currentTarget.play().catch(() => {});
+                              }
+                            }}
+                          />
+                          {clip.manim.renderStatus === 'rendering' && (
+                            <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-zinc-950/85 border border-teal-500/50 flex items-center gap-1 text-[10px] text-teal-300 shadow">
+                              <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                              Updating...
+                            </div>
                           )}
-                          <span className="text-xs font-medium">
-                            {clip.manim?.renderStatus === 'rendering'
-                              ? 'Rendering Manim...'
-                              : clip.manim?.renderStatus === 'error'
-                                ? 'Manim Error (see Inspector)'
-                                : clip.name}
-                          </span>
                         </div>
-                      )
+                      ) : (() => {
+                        const previewInfo = getInstantManimPreviewText(clip);
+                        return (
+                          <div className="px-5 py-3.5 rounded-2xl bg-zinc-950/75 border border-teal-500/35 backdrop-blur-sm flex flex-col items-center gap-1.5 text-center pointer-events-none max-w-[86%] shadow-lg">
+                            {previewInfo.title && (
+                              <div className="text-xs font-semibold text-zinc-200 tracking-wide">
+                                {previewInfo.title}
+                              </div>
+                            )}
+                            <div className="text-lg font-serif italic text-white tracking-wide break-all">
+                              {previewInfo.formula}
+                            </div>
+                            <div className="mt-1 px-2 py-0.5 rounded-full bg-teal-500/15 border border-teal-400/40 flex items-center gap-1.5 text-[10px] text-teal-200">
+                              {clip.manim?.renderStatus === 'rendering' ? (
+                                <Loader2 className="w-3 h-3 animate-spin text-teal-300" />
+                              ) : (
+                                <Sparkles className="w-3 h-3 text-teal-300" />
+                              )}
+                              <span>
+                                {clip.manim?.renderStatus === 'rendering'
+                                  ? 'Rendering Manim preview...'
+                                  : clip.manim?.renderStatus === 'error'
+                                    ? 'Manim Error (check Inspector)'
+                                    : 'Live Draft Preview'}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })()
                     ) : clip.kind === 'text' ? (() => {
                       const tx = clip.textOverlay;
                       const hex = tx?.bgColor || '#000000';
@@ -961,81 +1132,303 @@ export const PreviewMonitorPanel: React.FC = () => {
               if (tr.renderedMorphPath && window.manimora) {
                 return (
                   <video
-                    key={tr.id}
+                    key={`${tr.id}_${tr.renderedMorphPath}`}
+                    ref={(el) => {
+                      morphVideoRefs.current[tr.id] = el;
+                    }}
                     src={window.manimora.toMediaUrl(tr.renderedMorphPath)}
                     className="absolute inset-0 w-full h-full object-contain pointer-events-none z-40"
-                    autoPlay
+                    preload="auto"
                     muted
                     playsInline
+                    onLoadedMetadata={(e) => {
+                      const st = useProjectStore.getState();
+                      syncTransitionVideo(
+                        e.currentTarget,
+                        tr,
+                        st.playheadTime,
+                        st.isPlaying
+                      );
+                    }}
+                    onCanPlay={(e) => {
+                      const st = useProjectStore.getState();
+                      if (st.isPlaying && e.currentTarget.paused) {
+                        e.currentTarget.play().catch(() => {});
+                      }
+                    }}
                   />
                 );
               }
               return null;
             })}
 
-            {/* Direct Preview Quick-Edit Bar for selected Dynamic Variable Manim clip */}
-            {(() => {
-              const selDyn = activeVisualClips.find(
-                (c) =>
-                  c.id === selectedClipId &&
-                  c.kind === 'manim' &&
-                  c.manim?.presetId === 'dynamic_variable'
-              );
-              if (!selDyn || !selDyn.manim) return null;
-              const p = selDyn.manim.params ?? {};
-              const curMode = String(p.displayMode || 'formula_values');
-              const curLayout = String(p.resultLayout || 'right');
-              const patchDyn = (patch: Record<string, string>) => {
-                const nextParams = { ...p, ...patch };
-                const nextCode = generateCodeFromPreset('dynamic_variable', nextParams);
-                updateManimConfig(selDyn.id, { params: nextParams, code: nextCode }, false);
-                scheduleManimAutoRender(selDyn.id, 300);
-              };
-              return (
-                <div
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute bottom-2 left-2 right-2 z-50 flex flex-wrap items-center gap-1.5 px-2 py-1.5 rounded-lg bg-zinc-950/90 border border-zinc-700/80 backdrop-blur-md shadow-lg text-[11px]"
-                >
-                  <span className="text-[10px] font-medium text-teal-300 shrink-0">
-                    Formula:
-                  </span>
-                  <input
-                    type="text"
-                    value={String(p.headerLatex ?? '')}
-                    placeholder="e.g. y = (1 + 1/n)^n"
-                    onChange={(e) => patchDyn({ headerLatex: e.target.value })}
-                    className="flex-1 min-w-[110px] bg-zinc-900 border border-zinc-700 focus:border-teal-400 outline-none rounded px-1.5 py-0.5 text-[11px] font-mono text-zinc-100"
-                  />
-                  <select
-                    value={curMode}
-                    onChange={(e) => patchDyn({ displayMode: e.target.value })}
-                    className="bg-zinc-900 border border-zinc-700 rounded px-1.5 py-0.5 text-[10px] text-zinc-200 outline-none"
-                    title="Display Mode"
-                  >
-                    <option value="formula_values">Formula + Values</option>
-                    <option value="live_sub">Live Sub</option>
-                    <option value="inline_number">Direct Number</option>
-                    <option value="counter_only">Counter Only</option>
-                  </select>
-                  {curMode === 'inline_number' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        patchDyn({ resultLayout: curLayout === 'down' ? 'right' : 'down' })
-                      }
-                      title="Toggle Result Position (Beside vs Below)"
-                      className="px-2 py-0.5 rounded bg-teal-500/20 hover:bg-teal-500/30 border border-teal-500/50 text-teal-200 text-[10px] font-medium shrink-0"
-                    >
-                      {curLayout === 'down' ? 'Below ↓' : 'Side →'}
-                    </button>
-                  )}
+            {/* Social Media Safe Zone Overlay (TikTok / IG Reels / YouTube Shorts) */}
+            {showSafeZone && (
+              <div className="absolute inset-0 pointer-events-none z-40">
+                <div className="absolute top-0 left-0 right-0 h-[8%] bg-amber-500/10 border-b border-dashed border-amber-400/50 flex items-center justify-center text-[9px] font-mono text-amber-200/80">
+                  Top UI Zone
                 </div>
-              );
-            })()}
+                <div className="absolute right-0 top-[35%] bottom-[18%] w-[14%] bg-rose-500/10 border-l border-dashed border-rose-400/50 flex items-center justify-center">
+                  <span className="text-[9px] font-mono text-rose-200/80 -rotate-90 whitespace-nowrap">
+                    Icons Zone
+                  </span>
+                </div>
+                <div className="absolute bottom-0 left-0 right-0 h-[18%] bg-amber-500/10 border-t border-dashed border-amber-400/50 flex items-center justify-center text-[9px] font-mono text-amber-200/80">
+                  Caption &amp; Music Safe Zone
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
+
+      {/* Quick-Edit Bar (Placed cleanly ABOVE Play Controls, never covering the Preview canvas) */}
+      {(() => {
+        const selClip = selectedClipId ? project.clips[selectedClipId] : undefined;
+        if (!selClip) return null;
+
+        if (selClip.kind === 'text') {
+          const tx = selClip.textOverlay;
+          return (
+            <div className="px-3 py-1.5 border-t border-zinc-800 bg-zinc-900/95 flex flex-wrap items-center gap-2 shrink-0 text-[11px]">
+              <span className="text-[10px] font-semibold text-violet-300 shrink-0">
+                Text:
+              </span>
+              <input
+                type="text"
+                value={tx?.text ?? selClip.name}
+                onChange={(e) =>
+                  updateClipTextOverlay(selClip.id, { text: e.target.value })
+                }
+                className="flex-1 min-w-[120px] bg-zinc-950 border border-zinc-700 focus:border-violet-400 outline-none rounded px-2 py-0.5 text-xs text-zinc-100"
+              />
+              <input
+                type="color"
+                value={tx?.color || '#ffffff'}
+                onChange={(e) =>
+                  updateClipTextOverlay(selClip.id, { color: e.target.value })
+                }
+                title="Text Color"
+                className="w-6 h-6 bg-transparent border border-zinc-700 rounded cursor-pointer shrink-0"
+              />
+            </div>
+          );
+        }
+
+        if (selClip.kind !== 'manim' || !selClip.manim) return null;
+        const pid = selClip.manim.presetId;
+        const p = selClip.manim.params ?? {};
+
+        const patchPreset = (patch: Record<string, ManimParamValue>) => {
+          if (!pid) return;
+          const nextParams = { ...p, ...patch };
+          const nextCode = generateCodeFromPreset(pid, nextParams);
+          updateManimConfig(selClip.id, { params: nextParams, code: nextCode }, false);
+          scheduleManimAutoRender(selClip.id, 350);
+        };
+
+        if (pid === 'dynamic_variable') {
+          const curMode = String(p.displayMode || 'formula_values');
+          const curLayout = String(p.resultLayout || 'right');
+          return (
+            <div className="px-3 py-1.5 border-t border-zinc-800 bg-zinc-900/95 flex flex-wrap items-center gap-1.5 shrink-0 text-[11px]">
+              <span className="text-[10px] font-semibold text-teal-300 shrink-0">
+                Formula:
+              </span>
+              <input
+                type="text"
+                value={String(p.headerLatex ?? '')}
+                placeholder="e.g. y = (1 + 1/n)^n"
+                onChange={(e) => patchPreset({ headerLatex: e.target.value })}
+                className="flex-1 min-w-[110px] bg-zinc-950 border border-zinc-700 focus:border-teal-400 outline-none rounded px-2 py-0.5 text-[11px] font-mono text-zinc-100"
+              />
+              <select
+                value={curMode}
+                onChange={(e) => patchPreset({ displayMode: e.target.value })}
+                className="bg-zinc-950 border border-zinc-700 rounded px-1.5 py-0.5 text-[10px] text-zinc-200 outline-none"
+                title="Display Mode"
+              >
+                <option value="formula_values">Formula + Values</option>
+                <option value="live_sub">Live Sub</option>
+                <option value="inline_number">Direct Number</option>
+                <option value="counter_only">Counter Only</option>
+              </select>
+              {curMode === 'inline_number' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchPreset({ resultLayout: curLayout === 'down' ? 'right' : 'down' })
+                  }
+                  title="Toggle Result Position (Beside Equation vs Below Equation)"
+                  className="px-2 py-0.5 rounded bg-teal-500/20 hover:bg-teal-500/30 border border-teal-500/50 text-teal-200 text-[10px] font-medium shrink-0"
+                >
+                  {curLayout === 'down' ? 'Below ↓' : 'Side →'}
+                </button>
+              )}
+            </div>
+          );
+        }
+
+        if (pid === 'formula_callout') {
+          return (
+            <div className="px-3 py-1.5 border-t border-zinc-800 bg-zinc-900/95 flex flex-wrap items-center gap-1.5 shrink-0 text-[11px]">
+              <span className="text-[10px] font-semibold text-teal-300 shrink-0">
+                Title:
+              </span>
+              <input
+                type="text"
+                value={String(p.title ?? '')}
+                placeholder="Optional title"
+                onChange={(e) => patchPreset({ title: e.target.value })}
+                className="w-28 bg-zinc-950 border border-zinc-700 focus:border-teal-400 outline-none rounded px-1.5 py-0.5 text-[11px] text-zinc-100"
+              />
+              <span className="text-[10px] font-semibold text-teal-300 shrink-0">
+                LaTeX:
+              </span>
+              <input
+                type="text"
+                value={String(p.formula ?? '')}
+                placeholder="a^2 + b^2 = c^2"
+                onChange={(e) => patchPreset({ formula: e.target.value })}
+                className="flex-1 min-w-[100px] bg-zinc-950 border border-zinc-700 focus:border-teal-400 outline-none rounded px-1.5 py-0.5 text-[11px] font-mono text-zinc-100"
+              />
+            </div>
+          );
+        }
+
+        if (pid === 'equation_morph') {
+          const steps: EquationStep[] =
+            Array.isArray(p.steps) && p.steps.length > 0
+              ? (p.steps as EquationStep[])
+              : [{ id: 'step_1', latex: 'x^2 + 2x = 8', highlight: 'none', color: '#2dd4bf' }];
+          const safeIdx = Math.min(quickEqStepIdx, steps.length - 1);
+          const curStep = steps[safeIdx];
+          const commitQuickSteps = (nextSteps: EquationStep[]) => {
+            patchPreset({ steps: nextSteps });
+            const total = nextSteps.reduce(
+              (acc, st, i) => acc + getStepTiming(st, i === nextSteps.length - 1).total,
+              0
+            );
+            useProjectStore
+              .getState()
+              .setClipDuration(selClip.id, Math.max(0.5, total));
+          };
+          return (
+            <div className="px-3 py-1.5 border-t border-zinc-800 bg-zinc-900/95 flex flex-wrap items-center gap-1.5 shrink-0 text-[11px]">
+              <select
+                value={safeIdx}
+                onChange={(e) => setQuickEqStepIdx(Number(e.target.value))}
+                className="bg-zinc-950 border border-zinc-700 rounded px-1.5 py-0.5 text-[10px] text-teal-300 font-mono outline-none"
+              >
+                {steps.map((st, idx) => (
+                  <option key={st.id} value={idx}>
+                    Step {idx + 1}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={curStep?.latex ?? ''}
+                placeholder="Equation LaTeX..."
+                onChange={(e) => {
+                  const copy = [...steps];
+                  copy[safeIdx] = { ...curStep, latex: e.target.value };
+                  commitQuickSteps(copy);
+                }}
+                className="flex-1 min-w-[110px] bg-zinc-950 border border-zinc-700 focus:border-teal-400 outline-none rounded px-2 py-0.5 text-[11px] font-mono text-zinc-100"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const next = [
+                    ...steps,
+                    {
+                      id: `step_${Date.now().toString(36)}`,
+                      latex: steps[steps.length - 1]?.latex || 'x = 2',
+                      highlight: 'none' as const,
+                      color: '#2dd4bf',
+                      inDuration: 0.8,
+                      holdDuration: 1.2,
+                      outDuration: 0.5,
+                      speed: 1,
+                    },
+                  ];
+                  commitQuickSteps(next);
+                  setQuickEqStepIdx(next.length - 1);
+                }}
+                title="Add Next Equation Step"
+                className="px-2 py-0.5 rounded bg-teal-500/20 hover:bg-teal-500/30 border border-teal-500/50 text-teal-200 text-[10px] font-medium flex items-center gap-0.5 shrink-0"
+              >
+                <Plus className="w-3 h-3" />
+                Step
+              </button>
+            </div>
+          );
+        }
+
+        if (pid === 'function_plot') {
+          return (
+            <div className="px-3 py-1.5 border-t border-zinc-800 bg-zinc-900/95 flex flex-wrap items-center gap-1.5 shrink-0 text-[11px]">
+              <span className="text-[10px] font-semibold text-sky-300 shrink-0">
+                f(x):
+              </span>
+              <input
+                type="text"
+                value={String(p.expression ?? 'x**2')}
+                onChange={(e) => patchPreset({ expression: e.target.value })}
+                className="flex-1 min-w-[90px] bg-zinc-950 border border-zinc-700 focus:border-sky-400 outline-none rounded px-1.5 py-0.5 text-[11px] font-mono text-zinc-100"
+              />
+              <select
+                value={String(p.areaMode || 'none')}
+                onChange={(e) => patchPreset({ areaMode: e.target.value })}
+                className="bg-zinc-950 border border-zinc-700 rounded px-1.5 py-0.5 text-[10px] text-zinc-200 outline-none"
+                title="Integral Area"
+              >
+                <option value="none">No Area</option>
+                <option value="shaded">Integral Area</option>
+                <option value="riemann">Riemann</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => patchPreset({ showTangent: !Boolean(p.showTangent) })}
+                className={`px-2 py-0.5 rounded border text-[10px] font-medium shrink-0 ${
+                  p.showTangent
+                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
+                    : 'bg-zinc-950 border-zinc-700 text-zinc-400'
+                }`}
+              >
+                Tangent
+              </button>
+            </div>
+          );
+        }
+
+        if (pid === 'geometry_scene') {
+          return (
+            <div className="px-3 py-1.5 border-t border-zinc-800 bg-zinc-900/95 flex flex-wrap items-center gap-1.5 shrink-0 text-[11px]">
+              <select
+                value={String(p.shapeType || 'right_triangle')}
+                onChange={(e) => patchPreset({ shapeType: e.target.value })}
+                className="bg-zinc-950 border border-zinc-700 rounded px-1.5 py-0.5 text-[10px] text-teal-200 outline-none"
+              >
+                <option value="right_triangle">Right Triangle</option>
+                <option value="circle">Circle</option>
+                <option value="rectangle">Rectangle</option>
+                <option value="equilateral">Equilateral</option>
+              </select>
+              <input
+                type="text"
+                value={String(p.bottomFormula ?? '')}
+                placeholder="Formula (e.g. a^2 + b^2 = c^2)"
+                onChange={(e) => patchPreset({ bottomFormula: e.target.value })}
+                className="flex-1 min-w-[110px] bg-zinc-950 border border-zinc-700 focus:border-teal-400 outline-none rounded px-1.5 py-0.5 text-[11px] font-mono text-zinc-100"
+              />
+            </div>
+          );
+        }
+
+        return null;
+      })()}
 
       {/* Transport Controls */}
       <div className="h-11 px-4 border-t border-zinc-800/80 bg-zinc-900/60 flex items-center justify-between shrink-0">

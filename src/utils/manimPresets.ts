@@ -25,7 +25,7 @@ export interface ManimPresetDefinition {
 }
 
 const TIMING_FIELDS: PresetField[] = [
-  { key: 'inDuration', label: 'Animasi In (s)', type: 'number', min: 0.1, max: 30, step: 0.1 },
+  { key: 'inDuration', label: 'Animasi In (s)', type: 'number', min: 0, max: 30, step: 0.1 },
   { key: 'holdDuration', label: 'Scene Muncul / Hold (s)', type: 'number', min: 0, max: 60, step: 0.2 },
   { key: 'outDuration', label: 'Animasi Out (s)', type: 'number', min: 0, max: 30, step: 0.1 },
 ];
@@ -67,6 +67,9 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
       xMin: -3,
       xMax: 3,
       lineColor: '#38bdf8',
+      areaMode: 'none',
+      areaMin: 0,
+      areaMax: 2,
       showTangent: false,
       inDuration: 1.4,
       holdDuration: 1.6,
@@ -78,7 +81,19 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
       { key: 'xMin', label: 'X Min', type: 'number', min: -10, max: 0, step: 1 },
       { key: 'xMax', label: 'X Max', type: 'number', min: 1, max: 10, step: 1 },
       { key: 'lineColor', label: 'Curve Color', type: 'color' },
-      { key: 'showTangent', label: 'Show Moving Dot', type: 'boolean' },
+      {
+        key: 'areaMode',
+        label: 'Integral Area',
+        type: 'select',
+        options: [
+          { label: 'None', value: 'none' },
+          { label: 'Shaded Integral (get_area)', value: 'shaded' },
+          { label: 'Riemann Rectangles', value: 'riemann' },
+        ],
+      },
+      { key: 'areaMin', label: 'Integral Start (a)', type: 'number', min: -10, max: 10, step: 0.5 },
+      { key: 'areaMax', label: 'Integral End (b)', type: 'number', min: -10, max: 10, step: 0.5 },
+      { key: 'showTangent', label: 'Animated Moving Tangent Line', type: 'boolean' },
       ...TIMING_FIELDS,
     ],
   },
@@ -216,6 +231,45 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
     ],
   },
   {
+    id: 'geometry_scene',
+    title: 'Geometry Shapes & Proof',
+    subtitle: 'Triangles, circles, and rectangles with automatic side/angle labels',
+    badge: 'Geometry',
+    accentGradient: 'bg-zinc-900 border-zinc-800 hover:border-teal-500/70 hover:bg-zinc-800/80',
+    defaultParams: {
+      shapeType: 'right_triangle',
+      title: '',
+      labelA: 'a',
+      labelB: 'b',
+      labelC: 'c',
+      bottomFormula: 'a^2 + b^2 = c^2',
+      shapeColor: '#2dd4bf',
+      inDuration: 1.2,
+      holdDuration: 1.8,
+      outDuration: 0.6,
+    },
+    fields: [
+      {
+        key: 'shapeType',
+        label: 'Geometry Shape',
+        type: 'select',
+        options: [
+          { label: 'Right Triangle (Siku-Siku)', value: 'right_triangle' },
+          { label: 'Circle + Radius (Lingkaran)', value: 'circle' },
+          { label: 'Rectangle + Diagonal', value: 'rectangle' },
+          { label: 'Equilateral Triangle', value: 'equilateral' },
+        ],
+      },
+      { key: 'title', label: 'Title (optional)', type: 'text', placeholder: 'e.g. Teorema Pythagoras' },
+      { key: 'labelA', label: 'Side / Radius Label 1', type: 'text', placeholder: 'a or r' },
+      { key: 'labelB', label: 'Side Label 2', type: 'text', placeholder: 'b' },
+      { key: 'labelC', label: 'Hypotenuse / Label 3', type: 'text', placeholder: 'c' },
+      { key: 'bottomFormula', label: 'Bottom Formula (LaTeX)', type: 'text', placeholder: 'a^2 + b^2 = c^2' },
+      { key: 'shapeColor', label: 'Shape Color', type: 'color' },
+      ...TIMING_FIELDS,
+    ],
+  },
+  {
     id: 'blank_scene',
     title: 'Blank Scene',
     subtitle: 'Empty canvas ready for your own Manim Python code',
@@ -307,7 +361,7 @@ function normalizeEquationSteps(
 }
 
 function readTiming(params: Record<string, ManimParamValue>) {
-  const inDur = Math.max(0.1, Number(params.inDuration ?? 0.8));
+  const inDur = Math.max(0, Number(params.inDuration ?? 0.8));
   const holdDur = Math.max(0, Number(params.holdDuration ?? 1.5));
   const outDur = Math.max(0, Number(params.outDuration ?? 0.6));
   return { inDur, holdDur, outDur };
@@ -329,7 +383,7 @@ export function getStepTiming(
   total: number;
 } {
   const speed = Math.max(0.25, Number(step.speed ?? 1) || 1);
-  const inDur = Math.max(0.1, Number(step.inDuration ?? 0.8));
+  const inDur = Math.max(0, Number(step.inDuration ?? 0.8));
   const holdDur = Math.max(0, Number(step.holdDuration ?? 1.0));
   const outDur = isLast ? Math.max(0, Number(step.outDuration ?? 0)) : 0;
   const total = inDur / speed + holdDur + outDur / speed;
@@ -384,7 +438,11 @@ class ManiMoraScene(Scene):
       );
 
       if (idx === 0) {
-        animLines.push(`        self.play(Write(eq_0), run_time=${stepInRt})`);
+        if (sIn <= 0.05) {
+          animLines.push(`        self.add(eq_0)`);
+        } else {
+          animLines.push(`        self.play(Write(eq_0), run_time=${stepInRt})`);
+        }
       } else {
         animLines.push(
           `        self.play(TransformMatchingTex(eq_${idx - 1}, eq_${idx}), run_time=${stepInRt})`
@@ -450,10 +508,24 @@ ${animLines.join('\n')}
     const xMin = Number.isFinite(rawXMin) ? rawXMin : -3;
     const xMax = Number.isFinite(rawXMax) && rawXMax > xMin ? rawXMax : xMin + 2;
     const color = safeColor(params.lineColor, '#38bdf8');
-    const showDot = Boolean(params.showTangent);
+    const areaMode = String(params.areaMode || 'none');
+    const rawAMin = Number(params.areaMin ?? 0);
+    const rawAMax = Number(params.areaMax ?? 2);
+    const aMin = Math.max(xMin, Math.min(xMax, Number.isFinite(rawAMin) ? rawAMin : xMin));
+    const aMax = Math.max(aMin + 0.1, Math.min(xMax, Number.isFinite(rawAMax) ? rawAMax : xMax));
+    const showTangent = Boolean(params.showTangent);
 
-    const axesIn = (inDur * 0.4).toFixed(2);
-    const graphIn = (inDur * 0.6).toFixed(2);
+    const axesIn = Math.max(0.1, inDur * 0.4).toFixed(2);
+    const graphIn = Math.max(0.1, inDur * 0.6).toFixed(2);
+
+    const areaLines =
+      areaMode === 'shaded'
+        ? `        area = axes.get_area(graph, x_range=[${aMin}, ${aMax}], color="${color}", opacity=0.32)
+        ${inDur <= 0.05 ? 'self.add(area)' : 'self.play(FadeIn(area), run_time=0.4)'}`
+        : areaMode === 'riemann'
+          ? `        area = axes.get_riemann_rectangles(graph, x_range=[${aMin}, ${aMax}], dx=${Math.max(0.15, (aMax - aMin) / 8).toFixed(2)}, color="${color}", fill_opacity=0.45)
+        ${inDur <= 0.05 ? 'self.add(area)' : 'self.play(Create(area), run_time=0.45)'}`
+          : '';
 
     return `${CREATOR_HEADER}import numpy as np
 
@@ -475,20 +547,111 @@ class ManiMoraScene(Scene):
             y_length=4.5,
             tips=False,
         ).set_color(GREY_B))
-        graph = axes.plot(lambda x: ${expr}, color="${color}", stroke_width=5)
+        fn = lambda x: ${expr}
+        graph = axes.plot(fn, color="${color}", stroke_width=5)
         eq_label = safe_fit(MathTex(${pyLit(label)}, color="${color}")).next_to(axes, UP, buff=0.2)
 
-        self.play(Create(axes), run_time=${axesIn})
-        self.play(Create(graph), Write(eq_label), run_time=${graphIn})
 ${
-  showDot
-    ? `        dot = Dot(color=YELLOW).move_to(axes.i2gp(${xMin}, graph))
-        self.play(FadeIn(dot), run_time=0.2)
-        self.play(MoveAlongPath(dot, graph), run_time=${Math.max(0.4, holdDur).toFixed(2)})`
+  inDur <= 0.05
+    ? '        self.add(axes, graph, eq_label)'
+    : `        self.play(Create(axes), run_time=${axesIn})
+        self.play(Create(graph), Write(eq_label), run_time=${graphIn})`
+}
+${areaLines}
+${
+  showTangent
+    ? `        t_tracker = ValueTracker(${xMin + (xMax - xMin) * 0.15})
+        def build_tangent():
+            xv = t_tracker.get_value()
+            yv = fn(xv)
+            eps = 1e-4
+            slope = (fn(xv + eps) - fn(xv - eps)) / (2 * eps)
+            pt = axes.c2p(xv, yv)
+            dx = 1.1
+            p1 = axes.c2p(xv - dx, yv - slope * dx)
+            p2 = axes.c2p(xv + dx, yv + slope * dx)
+            line = Line(p1, p2, color=YELLOW, stroke_width=4)
+            dot = Dot(pt, color=YELLOW, radius=0.09)
+            return VGroup(line, dot)
+        tangent_grp = always_redraw(build_tangent)
+        self.add(tangent_grp)
+        self.play(t_tracker.animate.set_value(${xMax - (xMax - xMin) * 0.15}), run_time=${Math.max(0.5, holdDur).toFixed(2)}, rate_func=smooth)`
     : holdDur > 0.05
       ? `        self.wait(${holdDur.toFixed(2)})`
       : ''
 }${outAnimCode(outDur)}
+`;
+  }
+
+  if (presetId === 'geometry_scene') {
+    const shapeType = String(params.shapeType || 'right_triangle');
+    const title = String(params.title ?? '').trim();
+    const labelA = String(params.labelA ?? 'a').trim();
+    const labelB = String(params.labelB ?? 'b').trim();
+    const labelC = String(params.labelC ?? 'c').trim();
+    const bottomFormula = String(params.bottomFormula ?? '').trim();
+    const color = safeColor(params.shapeColor, '#2dd4bf');
+    const shapeInRt = Math.max(0.1, inDur * 0.65).toFixed(2);
+    const lblInRt = Math.max(0.1, inDur * 0.35).toFixed(2);
+
+    const shapeBody =
+      shapeType === 'circle'
+        ? `        shape = Circle(radius=1.7 * SKALA_UNIVERSAL, color="${color}", stroke_width=5, fill_color="${color}", fill_opacity=0.12)
+        center_dot = Dot(shape.get_center(), color=WHITE, radius=0.07)
+        rad_line = Line(shape.get_center(), shape.point_at_angle(25 * DEGREES), color=YELLOW, stroke_width=4)
+        geom_grp = VGroup(shape, center_dot, rad_line)
+        labels_grp = VGroup()
+        ${labelA ? `labels_grp.add(MathTex(${texArgs(labelA)}, font_size=44, color=YELLOW).next_to(rad_line.get_center(), UP, buff=0.15))` : ''}`
+        : shapeType === 'rectangle'
+          ? `        shape = Rectangle(width=3.8 * SKALA_UNIVERSAL, height=2.3 * SKALA_UNIVERSAL, color="${color}", stroke_width=5, fill_color="${color}", fill_opacity=0.12)
+        diag = DashedLine(shape.get_corner(DL), shape.get_corner(UR), color=YELLOW, stroke_width=3.5)
+        geom_grp = VGroup(shape, diag)
+        labels_grp = VGroup()
+        ${labelA ? `labels_grp.add(MathTex(${texArgs(labelA)}, font_size=44, color=WHITE).next_to(shape, DOWN, buff=0.2))` : ''}
+        ${labelB ? `labels_grp.add(MathTex(${texArgs(labelB)}, font_size=44, color=WHITE).next_to(shape, LEFT, buff=0.2))` : ''}
+        ${labelC ? `labels_grp.add(MathTex(${texArgs(labelC)}, font_size=42, color=YELLOW).move_to(diag.get_center() + UP * 0.28 + LEFT * 0.15))` : ''}`
+          : shapeType === 'equilateral'
+            ? `        shape = RegularPolygon(n=3, color="${color}", stroke_width=5, fill_color="${color}", fill_opacity=0.12).scale(2.0 * SKALA_UNIVERSAL)
+        verts = shape.get_vertices()
+        geom_grp = VGroup(shape)
+        labels_grp = VGroup()
+        ${labelA ? `labels_grp.add(MathTex(${texArgs(labelA)}, font_size=44, color=WHITE).next_to(Line(verts[1], verts[2]).get_center(), DOWN, buff=0.2))` : ''}
+        ${labelB ? `labels_grp.add(MathTex(${texArgs(labelB)}, font_size=44, color=WHITE).next_to(Line(verts[0], verts[1]).get_center(), LEFT, buff=0.2))` : ''}
+        ${labelC ? `labels_grp.add(MathTex(${texArgs(labelC)}, font_size=44, color=WHITE).next_to(Line(verts[2], verts[0]).get_center(), RIGHT, buff=0.2))` : ''}`
+            : `        p_origin = LEFT * 1.6 * SKALA_UNIVERSAL + DOWN * 0.9 * SKALA_UNIVERSAL
+        p_right = RIGHT * 1.8 * SKALA_UNIVERSAL + DOWN * 0.9 * SKALA_UNIVERSAL
+        p_top = LEFT * 1.6 * SKALA_UNIVERSAL + UP * 1.5 * SKALA_UNIVERSAL
+        shape = Polygon(p_origin, p_right, p_top, color="${color}", stroke_width=5, fill_color="${color}", fill_opacity=0.12)
+        ra = RightAngle(Line(p_origin, p_right), Line(p_origin, p_top), length=0.32 * SKALA_UNIVERSAL, color=WHITE)
+        geom_grp = VGroup(shape, ra)
+        labels_grp = VGroup()
+        ${labelA ? `labels_grp.add(MathTex(${texArgs(labelA)}, font_size=44, color=WHITE).next_to(Line(p_origin, p_top).get_center(), LEFT, buff=0.22))` : ''}
+        ${labelB ? `labels_grp.add(MathTex(${texArgs(labelB)}, font_size=44, color=WHITE).next_to(Line(p_origin, p_right).get_center(), DOWN, buff=0.22))` : ''}
+        ${labelC ? `labels_grp.add(MathTex(${texArgs(labelC)}, font_size=44, color=YELLOW).move_to(Line(p_right, p_top).get_center() + UR * 0.26))` : ''}`;
+
+    return `${CREATOR_HEADER}
+
+class ManiMoraScene(Scene):
+    def construct(self):
+        add_optional_bg(self)
+${shapeBody}
+        full = VGroup(geom_grp, labels_grp)
+        ${bottomFormula ? `btm = MathTex(${texArgs(bottomFormula)}, font_size=50, color=WHITE).scale(SKALA_UNIVERSAL).next_to(full, DOWN, buff=0.45)\n        full.add(btm)` : ''}
+        ${title ? `ttl = Text(${pyLit(title)}, font_size=36, color=WHITE).scale(SKALA_UNIVERSAL).next_to(full, UP, buff=0.4)\n        full.add(ttl)` : ''}
+        full.move_to(ORIGIN)
+        if full.width > config.frame_width * 0.86:
+            full.scale_to_fit_width(config.frame_width * 0.86)
+        if full.height > config.frame_height * 0.84:
+            full.scale_to_fit_height(config.frame_height * 0.84)
+${
+  inDur <= 0.05
+    ? '        self.add(full)'
+    : `        ${title ? 'self.add(ttl)\n        ' : ''}self.play(Create(geom_grp), run_time=${shapeInRt})
+        if len(labels_grp) > 0:
+            self.play(FadeIn(labels_grp), run_time=${lblInRt})
+        ${bottomFormula ? `self.play(Write(btm), run_time=0.45)` : ''}`
+}
+${holdDur > 0.05 ? `        self.wait(${holdDur.toFixed(2)})` : ''}${outAnimCode(outDur)}
 `;
   }
 
@@ -579,13 +742,19 @@ ${holdDur > 0.05 ? `        self.wait(${holdDur.toFixed(2)})` : ''}${outAnimCode
         `        formula = MathTex(${texArgs(formula)}, font_size=64, color="${formulaColor}").scale(SKALA_UNIVERSAL)${formulaPos}`
       );
       plays.push(
-        `        self.play(FadeIn(title, shift=DOWN * 0.2), Write(formula), run_time=${inDur.toFixed(2)})`
+        inDur <= 0.05
+          ? `        self.add(title, formula)`
+          : `        self.play(FadeIn(title, shift=DOWN * 0.2), Write(formula), run_time=${inDur.toFixed(2)})`
       );
     } else {
       decls.push(
         `        formula = MathTex(${texArgs(formula)}, font_size=68, color="${formulaColor}").scale(SKALA_UNIVERSAL)`
       );
-      plays.push(`        self.play(Write(formula), run_time=${inDur.toFixed(2)})`);
+      plays.push(
+        inDur <= 0.05
+          ? `        self.add(formula)`
+          : `        self.play(Write(formula), run_time=${inDur.toFixed(2)})`
+      );
     }
 
     if (style === 'pulse') {

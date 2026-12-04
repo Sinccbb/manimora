@@ -1,5 +1,6 @@
 import { useProjectStore } from '../store/projectStore';
 import type { ManimQuality } from '../types/ipc';
+import { generateManimMorphCode } from './manimMorph';
 
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const renderGeneration = new Map<string, number>();
@@ -56,6 +57,16 @@ export async function triggerManimRenderNow(
     if (res.duration && res.duration > 0.2) {
       latest.setClipDuration(clipId, res.duration);
     }
+
+    // Re-render any Manim morph transition glued to this clip so equations stay in sync
+    const attachedMorphs = Object.values(latest.project.transitions ?? {}).filter(
+      (tr) =>
+        tr.kind.startsWith('manim_') &&
+        (tr.leftClipId === clipId || tr.rightClipId === clipId)
+    );
+    for (const tr of attachedMorphs) {
+      scheduleTransitionMorphAutoRender(tr.id, 150);
+    }
   } else if (res.error) {
     latest.updateManimConfig(clipId, {
       renderStatus: 'error',
@@ -87,6 +98,79 @@ export function scheduleManimAutoRender(
   debounceTimers.set(clipId, timer);
 }
 
+export async function triggerTransitionMorphRender(
+  transitionId: string,
+  quality: ManimQuality = 'draft'
+): Promise<void> {
+  if (!window.manimora) return;
+  const timerKey = `trans:${transitionId}`;
+  const existing = debounceTimers.get(timerKey);
+  if (existing) {
+    clearTimeout(existing);
+    debounceTimers.delete(timerKey);
+  }
+
+  const gen = (renderGeneration.get(timerKey) ?? 0) + 1;
+  renderGeneration.set(timerKey, gen);
+
+  const state = useProjectStore.getState();
+  const tr = state.project.transitions?.[transitionId];
+  if (!tr || !tr.kind.startsWith('manim_')) return;
+
+  const leftClip = tr.leftClipId ? state.project.clips[tr.leftClipId] : undefined;
+  const rightClip = tr.rightClipId ? state.project.clips[tr.rightClipId] : undefined;
+  const code = generateManimMorphCode(
+    tr.kind,
+    leftClip,
+    rightClip,
+    tr.duration,
+    state.project.settings.width,
+    state.project.settings.height
+  );
+
+  state.updateTransition(transitionId, { morphStatus: 'rendering' }, false);
+
+  const res = await window.manimora.renderManimClip({
+    clipId: transitionId,
+    code,
+    quality,
+    width: state.project.settings.width,
+    height: state.project.settings.height,
+    fps: state.project.settings.fps,
+  });
+
+  if (res.canceled || renderGeneration.get(timerKey) !== gen) return;
+
+  const latest = useProjectStore.getState();
+  if (!latest.project.transitions?.[transitionId]) return;
+
+  if (res.success && res.outputPath) {
+    latest.updateTransition(
+      transitionId,
+      { morphStatus: 'ready', renderedMorphPath: res.outputPath },
+      false
+    );
+  } else {
+    latest.updateTransition(transitionId, { morphStatus: 'error' }, false);
+  }
+}
+
+export function scheduleTransitionMorphAutoRender(
+  transitionId: string,
+  explicitDelayMs = 250
+): void {
+  const timerKey = `trans:${transitionId}`;
+  const existing = debounceTimers.get(timerKey);
+  if (existing) clearTimeout(existing);
+
+  const timer = setTimeout(() => {
+    debounceTimers.delete(timerKey);
+    triggerTransitionMorphRender(transitionId, 'draft');
+  }, explicitDelayMs);
+
+  debounceTimers.set(timerKey, timer);
+}
+
 let batchRunning = false;
 
 export async function renderAllDirtyManimClips(): Promise<void> {
@@ -108,6 +192,22 @@ export async function renderAllDirtyManimClips(): Promise<void> {
 
     for (const id of dirtyIds) {
       await triggerManimRenderNow(id, 'draft');
+    }
+
+    const latest = useProjectStore.getState();
+    const dirtyTransIds = Object.values(latest.project.transitions ?? {})
+      .filter(
+        (tr) =>
+          tr.kind.startsWith('manim_') &&
+          (!tr.renderedMorphPath ||
+            tr.morphStatus === 'idle' ||
+            tr.morphStatus === 'error')
+      )
+      .sort((a, b) => a.startTime - b.startTime)
+      .map((tr) => tr.id);
+
+    for (const tid of dirtyTransIds) {
+      await triggerTransitionMorphRender(tid, 'draft');
     }
   } finally {
     batchRunning = false;

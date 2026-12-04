@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  Flag,
   Magnet,
   Maximize2,
   Plus,
@@ -47,6 +48,9 @@ export const TimelinePanel: React.FC = () => {
   const selectTransition = useProjectStore((s) => s.selectTransition);
   const renameClip = useProjectStore((s) => s.renameClip);
   const setClipDuration = useProjectStore((s) => s.setClipDuration);
+  const addOrToggleMarkerAtPlayhead = useProjectStore(
+    (s) => s.addOrToggleMarkerAtPlayhead
+  );
 
   const handleZoomToFit = () => {
     const el = scrollRef.current;
@@ -112,6 +116,15 @@ export const TimelinePanel: React.FC = () => {
           >
             <Magnet className="w-3.5 h-3.5" />
             Snap
+          </button>
+
+          <button
+            onClick={() => addOrToggleMarkerAtPlayhead()}
+            title="Add / Remove Beat Marker at Playhead (M)"
+            className="px-2 py-1 rounded text-xs text-amber-300 hover:bg-zinc-800 flex items-center gap-1.5 shrink-0"
+          >
+            <Flag className="w-3.5 h-3.5" />
+            Marker
           </button>
 
           <div className="h-4 w-px bg-zinc-800 mx-1 shrink-0" />
@@ -247,6 +260,15 @@ export const TimelinePanel: React.FC = () => {
               );
             })}
           </div>
+
+          {/* Marker Vertical Guide Lines */}
+          {(project.markers ?? []).map((m) => (
+            <div
+              key={`mguide_${m.id}`}
+              style={{ left: `${176 + m.time * zoom}px` }}
+              className="absolute top-7 bottom-0 w-px border-l border-dashed border-amber-400/35 pointer-events-none z-25"
+            />
+          ))}
 
           {/* Playhead Line */}
           <div

@@ -4,10 +4,14 @@ import {
   Download,
   FilePlus2,
   FolderOpen,
+  HelpCircle,
   LayoutPanelLeft,
+  Loader2,
   Redo2,
   Save,
+  SaveAll,
   Undo2,
+  X,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { validateProjectData } from '../../utils/projectIO';
@@ -22,6 +26,7 @@ const ASPECT_PRESETS = [
 
 export const TopBar: React.FC = () => {
   const [showExport, setShowExport] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
 
   const project = useProjectStore((s) => s.project);
   const filePath = useProjectStore((s) => s.filePath);
@@ -34,10 +39,19 @@ export const TopBar: React.FC = () => {
   const newProject = useProjectStore((s) => s.newProject);
   const loadProject = useProjectStore((s) => s.loadProject);
   const markSaved = useProjectStore((s) => s.markSaved);
+  const setProjectName = useProjectStore((s) => s.setProjectName);
   const setAspectRatio = useProjectStore((s) => s.setAspectRatio);
   const setLayoutMode = useProjectStore((s) => s.setLayoutMode);
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
+
+  const renderingScenesCount =
+    Object.values(project.clips).filter(
+      (c) => c.kind === 'manim' && c.manim?.renderStatus === 'rendering'
+    ).length +
+    Object.values(project.transitions ?? {}).filter(
+      (tr) => tr.morphStatus === 'rendering'
+    ).length;
 
   const isVerticalRatio = project.settings.height > project.settings.width;
   const effectiveVerticalLayout =
@@ -48,9 +62,16 @@ export const TopBar: React.FC = () => {
     setLayoutMode(effectiveVerticalLayout ? 'standard' : 'vertical-right');
   };
 
-  const handleSave = async () => {
+  const handleNew = () => {
+    if (dirty && !window.confirm('Start a new project? Unsaved changes will be lost.')) {
+      return;
+    }
+    newProject();
+  };
+
+  const handleSave = async (saveAs = false) => {
     if (!window.manimora) return;
-    const res = await window.manimora.saveProjectDialog(project, filePath);
+    const res = await window.manimora.saveProjectDialog(project, filePath, saveAs);
     if (!res.canceled && res.filePath) {
       markSaved(res.filePath);
     } else if (res.error) {
@@ -60,12 +81,18 @@ export const TopBar: React.FC = () => {
 
   const handleOpen = async () => {
     if (!window.manimora) return;
+    if (
+      dirty &&
+      !window.confirm('Open another project? Unsaved changes in the current project will be lost.')
+    ) {
+      return;
+    }
     const res = await window.manimora.openProjectDialog();
     if (!res.canceled && res.data) {
       if (validateProjectData(res.data)) {
         loadProject(res.data, res.filePath ?? null);
       } else {
-        alert('Invalid ManiMora project file.');
+        alert('Invalid ManiMora project file (.manimora).');
       }
     } else if (res.error) {
       alert(`Open failed: ${res.error}`);
@@ -91,8 +118,8 @@ export const TopBar: React.FC = () => {
 
           <div className="flex items-center gap-0.5">
             <button
-              onClick={newProject}
-              title="New Project"
+              onClick={handleNew}
+              title="New Project (Ctrl+N)"
               className="px-2 py-1 text-xs text-zinc-300 hover:text-white hover:bg-zinc-800 rounded flex items-center gap-1 transition-colors"
             >
               <FilePlus2 className="w-3.5 h-3.5" />
@@ -100,19 +127,34 @@ export const TopBar: React.FC = () => {
             </button>
             <button
               onClick={handleOpen}
-              title="Open Project (.manimora.json)"
+              title="Open ManiMora Project (.manimora) — Ctrl+O"
               className="px-2 py-1 text-xs text-zinc-300 hover:text-white hover:bg-zinc-800 rounded flex items-center gap-1 transition-colors"
             >
               <FolderOpen className="w-3.5 h-3.5" />
               Open
             </button>
             <button
-              onClick={handleSave}
-              title="Save Project (Ctrl+S)"
-              className="px-2 py-1 text-xs text-zinc-300 hover:text-white hover:bg-zinc-800 rounded flex items-center gap-1 transition-colors"
+              onClick={() => handleSave(false)}
+              title={
+                filePath
+                  ? `Save (${filePath}) — Ctrl+S`
+                  : 'Save Project (.manimora) — Ctrl+S'
+              }
+              className={`px-2 py-1 text-xs rounded flex items-center gap-1 transition-colors ${
+                dirty
+                  ? 'text-teal-300 bg-teal-500/10 hover:bg-teal-500/20 border border-teal-500/30'
+                  : 'text-zinc-300 hover:text-white hover:bg-zinc-800'
+              }`}
             >
               <Save className="w-3.5 h-3.5" />
-              Save
+              Save{dirty ? '*' : ''}
+            </button>
+            <button
+              onClick={() => handleSave(true)}
+              title="Save Project As (.manimora) — Ctrl+Shift+S"
+              className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded transition-colors"
+            >
+              <SaveAll className="w-3.5 h-3.5" />
             </button>
           </div>
 
@@ -137,10 +179,13 @@ export const TopBar: React.FC = () => {
             </button>
           </div>
 
-          <span className="text-xs text-zinc-400 truncate max-w-[140px] hidden 2xl:inline">
-            {project.settings.name}
-            {dirty ? ' *' : ''}
-          </span>
+          <input
+            type="text"
+            value={project.settings.name}
+            onChange={(e) => setProjectName(e.target.value)}
+            title="Project Name (saved as .manimora)"
+            className="text-xs text-zinc-300 bg-zinc-950/70 border border-zinc-800 focus:border-teal-500 outline-none rounded px-2 py-0.5 w-32 hidden 2xl:inline-block"
+          />
         </div>
 
         {/* 1-Click Aspect Ratio Switcher + Dockable Layout Toggle */}
@@ -185,6 +230,16 @@ export const TopBar: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {renderingScenesCount > 0 && (
+            <span
+              title="Manim background render queue"
+              className="px-2 py-0.5 rounded-full bg-teal-500/15 border border-teal-500/40 text-teal-300 text-[11px] font-medium flex items-center gap-1.5"
+            >
+              <Loader2 className="w-3 h-3 animate-spin" />
+              Rendering {renderingScenesCount}...
+            </span>
+          )}
+
           {capabilities && (
             <div className="hidden xl:flex items-center gap-1.5 text-[11px]">
               <span className="px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-300 flex items-center gap-1.5">
@@ -207,6 +262,14 @@ export const TopBar: React.FC = () => {
           )}
 
           <button
+            onClick={() => setShowHelp(true)}
+            title="Beginner Guide & Keyboard Shortcuts"
+            className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+          </button>
+
+          <button
             onClick={() => setShowExport(true)}
             className="px-3 py-1 rounded-lg bg-teal-500 hover:bg-teal-400 text-zinc-950 text-xs font-semibold flex items-center gap-1.5 transition-colors shadow"
           >
@@ -217,6 +280,56 @@ export const TopBar: React.FC = () => {
       </header>
 
       {showExport && <ExportModal onClose={() => setShowExport(false)} />}
+
+      {showHelp && (
+        <div
+          onClick={() => setShowHelp(false)}
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-lg w-full rounded-2xl bg-zinc-900 border border-zinc-700 p-5 space-y-4 shadow-2xl text-xs text-zinc-300"
+          >
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
+              <h2 className="text-sm font-semibold text-white">
+                ManiMora Quick Guide &amp; Shortcuts
+              </h2>
+              <button
+                onClick={() => setShowHelp(false)}
+                className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2.5 leading-relaxed">
+              <p>
+                <strong className="text-teal-300">1. Math Magic (Zero Coding):</strong>{' '}
+                Pick any math template on the left panel. Edit formulas directly in the bar above the Play button or inside Inspector &rarr; Easy Form.
+              </p>
+              <p>
+                <strong className="text-teal-300">2. Timeline Timing Dividers:</strong>{' '}
+                Drag the dashed vertical lines inside any Manim clip to adjust <code className="text-zinc-100">In | Hold | Out</code> or equation steps (<code className="text-zinc-100">S1 | S2</code>).
+              </p>
+              <p>
+                <strong className="text-teal-300">3. Glue Transitions:</strong>{' '}
+                Open <strong>Transitions</strong> and drag a transition between two clips (or click <strong>+ Glue</strong>). It snaps and glues both clips together so they move as one unit. Delete the transition pill to separate them again.
+              </p>
+              <p>
+                <strong className="text-teal-300">4. Save &amp; Reopen (.manimora):</strong>{' '}
+                Press <code className="text-zinc-100">Ctrl+S</code> to save your project as a <code className="text-teal-300">.manimora</code> file and reopen it anytime via <strong>Open</strong> (<code className="text-zinc-100">Ctrl+O</code>).
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-zinc-800 text-[11px]">
+              <div><kbd className="px-1.5 py-0.5 bg-zinc-800 rounded text-zinc-100">Space</kbd> Play / Pause</div>
+              <div><kbd className="px-1.5 py-0.5 bg-zinc-800 rounded text-zinc-100">M</kbd> Add / Remove Marker</div>
+              <div><kbd className="px-1.5 py-0.5 bg-zinc-800 rounded text-zinc-100">Ctrl+B</kbd> Split Clip</div>
+              <div><kbd className="px-1.5 py-0.5 bg-zinc-800 rounded text-zinc-100">Del</kbd> Delete Clip / Unglue</div>
+              <div><kbd className="px-1.5 py-0.5 bg-zinc-800 rounded text-zinc-100">Ctrl+S</kbd> Save .manimora</div>
+              <div><kbd className="px-1.5 py-0.5 bg-zinc-800 rounded text-zinc-100">Ctrl+O</kbd> Open .manimora</div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };

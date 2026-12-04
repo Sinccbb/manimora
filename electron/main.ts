@@ -121,21 +121,56 @@ app.whenReady().then(() => {
 
   ipcMain.handle(
     'project:save',
-    async (_event, payload: { data: ProjectData; currentPath: string | null }) => {
+    async (
+      _event,
+      payload: { data: ProjectData; currentPath: string | null; saveAs?: boolean }
+    ) => {
       try {
-        let targetPath = payload.currentPath;
+        let targetPath = payload.saveAs ? null : payload.currentPath;
         if (!targetPath) {
+          const safeBase =
+            (payload.data.settings.name || 'Untitled Project')
+              .replace(/[<>:"/\\|?*]+/g, '_')
+              .trim() || 'Untitled Project';
           const res = await dialog.showSaveDialog({
-            title: 'Save ManiMora Project',
-            defaultPath: `${payload.data.settings.name || 'project'}.manimora.json`,
-            filters: [{ name: 'ManiMora Project', extensions: ['manimora.json', 'json'] }],
+            title: 'Save ManiMora Project (.manimora)',
+            defaultPath: `${safeBase}.manimora`,
+            filters: [
+              { name: 'ManiMora Project (*.manimora)', extensions: ['manimora'] },
+              { name: 'Legacy JSON Project (*.json)', extensions: ['json'] },
+            ],
           });
           if (res.canceled || !res.filePath) {
             return { canceled: true };
           }
           targetPath = res.filePath;
+          if (
+            !targetPath.toLowerCase().endsWith('.manimora') &&
+            !targetPath.toLowerCase().endsWith('.json')
+          ) {
+            targetPath = `${targetPath}.manimora`;
+          }
         }
-        await fs.writeFile(targetPath, JSON.stringify(payload.data, null, 2), 'utf-8');
+
+        const savedData: ProjectData = {
+          ...payload.data,
+          settings: {
+            ...payload.data.settings,
+            name:
+              !payload.data.settings.name ||
+              payload.data.settings.name === 'Untitled Project'
+                ? path
+                    .basename(targetPath)
+                    .replace(/\.(manimora\.json|manimora|json)$/i, '')
+                : payload.data.settings.name,
+          },
+        };
+
+        await fs.writeFile(
+          targetPath,
+          JSON.stringify(savedData, null, 2),
+          'utf-8'
+        );
         return { canceled: false, filePath: targetPath };
       } catch (err) {
         return {
@@ -151,7 +186,13 @@ app.whenReady().then(() => {
       const res = await dialog.showOpenDialog({
         title: 'Open ManiMora Project',
         properties: ['openFile'],
-        filters: [{ name: 'ManiMora Project', extensions: ['json'] }],
+        filters: [
+          {
+            name: 'ManiMora Project (*.manimora)',
+            extensions: ['manimora', 'json'],
+          },
+          { name: 'All Files (*.*)', extensions: ['*'] },
+        ],
       });
       if (res.canceled || res.filePaths.length === 0) {
         return { canceled: true };
@@ -159,6 +200,37 @@ app.whenReady().then(() => {
       const filePath = res.filePaths[0];
       const raw = await fs.readFile(filePath, 'utf-8');
       const data = JSON.parse(raw) as ProjectData;
+
+      // Verify cached Manim outputs still exist on disk; mark missing ones idle for auto-recovery
+      if (data && data.clips && typeof data.clips === 'object') {
+        for (const clip of Object.values(data.clips)) {
+          if (clip?.manim?.outputPath) {
+            try {
+              await fs.access(clip.manim.outputPath);
+            } catch {
+              clip.manim.outputPath = undefined;
+              clip.manim.renderStatus = 'idle';
+            }
+          } else if (clip?.manim && clip.manim.renderStatus === 'rendering') {
+            clip.manim.renderStatus = 'idle';
+          }
+        }
+      }
+      if (data && data.transitions && typeof data.transitions === 'object') {
+        for (const tr of Object.values(data.transitions)) {
+          if (tr?.renderedMorphPath) {
+            try {
+              await fs.access(tr.renderedMorphPath);
+            } catch {
+              tr.renderedMorphPath = undefined;
+              tr.morphStatus = 'idle';
+            }
+          } else if (tr?.morphStatus === 'rendering') {
+            tr.morphStatus = 'idle';
+          }
+        }
+      }
+
       return { canceled: false, filePath, data };
     } catch (err) {
       return {

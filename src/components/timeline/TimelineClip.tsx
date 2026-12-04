@@ -69,9 +69,30 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
       let candidateStart = Math.max(0, initialStart + dx / zoom);
 
       if (state.snapEnabled) {
-        const targets: number[] = [0, state.playheadTime];
+        const gluedPeers = new Set<string>([clip.id]);
+        for (;;) {
+          let added = false;
+          for (const tr of Object.values(state.project.transitions ?? {})) {
+            if (tr.placement === 'between' && tr.leftClipId && tr.rightClipId) {
+              if (gluedPeers.has(tr.leftClipId) && !gluedPeers.has(tr.rightClipId)) {
+                gluedPeers.add(tr.rightClipId);
+                added = true;
+              } else if (gluedPeers.has(tr.rightClipId) && !gluedPeers.has(tr.leftClipId)) {
+                gluedPeers.add(tr.leftClipId);
+                added = true;
+              }
+            }
+          }
+          if (!added) break;
+        }
+
+        const targets: number[] = [
+          0,
+          state.playheadTime,
+          ...(state.project.markers ?? []).map((m) => m.time),
+        ];
         for (const other of Object.values(state.project.clips)) {
-          if (other.id === clip.id) continue;
+          if (gluedPeers.has(other.id)) continue;
           targets.push(other.startTime, other.startTime + other.duration);
         }
         const threshold = 10 / zoom;

@@ -1,4 +1,6 @@
 import React, { useRef } from 'react';
+import { Flag, X } from 'lucide-react';
+import { useProjectStore } from '../../store/projectStore';
 import { formatDurationShort } from '../../utils/time';
 
 interface TimeRulerProps {
@@ -27,6 +29,11 @@ export const TimeRuler: React.FC<TimeRulerProps> = ({
   onScrub,
 }) => {
   const rulerRef = useRef<HTMLDivElement>(null);
+  const markers = useProjectStore((s) => s.project.markers ?? []);
+  const moveMarker = useProjectStore((s) => s.moveMarker);
+  const deleteMarker = useProjectStore((s) => s.deleteMarker);
+  const renameMarker = useProjectStore((s) => s.renameMarker);
+  const pushHistory = useProjectStore((s) => s.pushHistory);
   const { major, minor } = chooseTickStep(zoom);
 
   const majorTicks: number[] = [];
@@ -81,6 +88,63 @@ export const TimeRuler: React.FC<TimeRulerProps> = ({
           className="absolute top-0 bottom-0 border-l border-zinc-700/90 pl-1 text-[10px] font-mono text-zinc-400 flex items-center pointer-events-none whitespace-nowrap"
         >
           {formatDurationShort(t)}
+        </div>
+      ))}
+
+      {/* Timeline Markers (Beat / Voiceover Sync Flags) */}
+      {markers.map((m) => (
+        <div
+          key={m.id}
+          style={{ left: `${m.time * zoom}px` }}
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            onScrub(m.time);
+            const startX = e.clientX;
+            const initTime = m.time;
+            let pushed = false;
+            const onMove = (ev: MouseEvent) => {
+              const dx = ev.clientX - startX;
+              if (!pushed && Math.abs(dx) > 2) {
+                pushHistory();
+                pushed = true;
+              }
+              if (!pushed) return;
+              const nextT = Math.max(0, initTime + dx / zoom);
+              moveMarker(m.id, nextT, false);
+              onScrub(nextT);
+            };
+            const onUp = () => {
+              window.removeEventListener('mousemove', onMove);
+              window.removeEventListener('mouseup', onUp);
+            };
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            const next = window.prompt('Rename marker:', m.label);
+            if (next !== null) renameMarker(m.id, next);
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            deleteMarker(m.id);
+          }}
+          title={`${m.label} (${m.time.toFixed(2)}s) — Drag to move, double-click to rename, right-click to delete`}
+          className="group absolute top-0.5 -translate-x-1/2 px-1.5 py-0.5 rounded bg-amber-500/90 hover:bg-amber-400 text-zinc-950 text-[9px] font-semibold flex items-center gap-0.5 cursor-grab active:cursor-grabbing z-20 shadow"
+        >
+          <Flag className="w-2.5 h-2.5 fill-current shrink-0" />
+          <span className="max-w-[60px] truncate">{m.label}</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              deleteMarker(m.id);
+            }}
+            className="hidden group-hover:flex w-3 h-3 rounded-full hover:bg-black/25 items-center justify-center"
+          >
+            <X className="w-2 h-2" />
+          </button>
         </div>
       ))}
     </div>
