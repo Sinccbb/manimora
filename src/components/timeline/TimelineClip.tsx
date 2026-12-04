@@ -1,5 +1,4 @@
 import React from 'react';
-import { Sparkles } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import type {
   AnimatableProperty,
@@ -208,9 +207,6 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
       />
 
       <div className="flex-1 min-w-0 px-1.5 flex items-center gap-1 pointer-events-none overflow-hidden">
-        {clip.kind === 'manim' && (
-          <Sparkles className="w-3 h-3 text-teal-300 shrink-0" />
-        )}
         <span className="text-[11px] font-medium truncate">{clip.name}</span>
       </div>
 

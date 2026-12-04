@@ -187,22 +187,20 @@ export const TopBar: React.FC = () => {
         <div className="flex items-center gap-2 shrink-0">
           {capabilities && (
             <div className="hidden xl:flex items-center gap-1.5 text-[11px]">
-              <span
-                className={`px-2 py-0.5 rounded-full border ${
-                  capabilities.ffmpegAvailable
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                    : 'border-rose-500/30 bg-rose-500/10 text-rose-300'
-                }`}
-              >
+              <span className="px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-300 flex items-center gap-1.5">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    capabilities.ffmpegAvailable ? 'bg-teal-400' : 'bg-rose-500'
+                  }`}
+                />
                 FFmpeg {capabilities.ffmpegAvailable ? 'OK' : 'Missing'}
               </span>
-              <span
-                className={`px-2 py-0.5 rounded-full border ${
-                  capabilities.manimAvailable
-                    ? 'border-teal-500/30 bg-teal-500/10 text-teal-300'
-                    : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
-                }`}
-              >
+              <span className="px-2 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-zinc-300 flex items-center gap-1.5">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    capabilities.manimAvailable ? 'bg-teal-400' : 'bg-amber-400'
+                  }`}
+                />
                 Manim {capabilities.manimAvailable ? 'OK' : 'Missing'}
               </span>
             </div>

@@ -30,7 +30,7 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
     title: 'Step-by-Step Equation Morph',
     subtitle: 'Start with 1 equation and add as many morph steps as you need',
     badge: 'Algebra',
-    accentGradient: 'from-teal-500/20 to-cyan-500/10 border-teal-500/40',
+    accentGradient: 'bg-zinc-900 border-zinc-800 hover:border-teal-500/70 hover:bg-zinc-800/80',
     defaultParams: {
       steps: [
         { id: 'step_1', latex: 'x^2 + 2x = 8', highlight: 'none', color: '#2dd4bf' },
@@ -49,7 +49,7 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
     title: 'Function & Curve Plotter',
     subtitle: 'Plot y = f(x) on axes with animated curve drawing',
     badge: 'Calculus',
-    accentGradient: 'from-sky-500/20 to-blue-500/10 border-sky-500/40',
+    accentGradient: 'bg-zinc-900 border-zinc-800 hover:border-teal-500/70 hover:bg-zinc-800/80',
     defaultParams: {
       expression: 'x**2',
       label: 'y = x^2',
@@ -72,7 +72,7 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
     title: 'Animated Bar / Pie Chart',
     subtitle: 'Compare numbers visually with animated bars or slices',
     badge: 'Data',
-    accentGradient: 'from-amber-500/20 to-orange-500/10 border-amber-500/40',
+    accentGradient: 'bg-zinc-900 border-zinc-800 hover:border-teal-500/70 hover:bg-zinc-800/80',
     defaultParams: {
       title: 'Monthly Growth',
       labels: 'Jan, Feb, Mar, Apr',
@@ -101,7 +101,7 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
     title: 'Title & Formula Callout',
     subtitle: 'Clean title and formula with optional highlight box or underline',
     badge: 'Callout',
-    accentGradient: 'from-violet-500/20 to-purple-500/10 border-violet-500/40',
+    accentGradient: 'bg-zinc-900 border-zinc-800 hover:border-teal-500/70 hover:bg-zinc-800/80',
     defaultParams: {
       title: 'Pythagorean Theorem',
       formula: 'a^2 + b^2 = c^2',
@@ -131,7 +131,7 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
     title: 'Dynamic Independent Variable',
     subtitle: 'Animate a variable sweeping across a range [a, b] while a dependent formula updates live',
     badge: 'Tracker',
-    accentGradient: 'from-cyan-500/20 to-teal-500/10 border-cyan-500/40',
+    accentGradient: 'bg-zinc-900 border-zinc-800 hover:border-teal-500/70 hover:bg-zinc-800/80',
     defaultParams: {
       indepVar: 'n',
       depVar: 'y',
@@ -184,7 +184,7 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
     title: 'Custom AI Magic',
     subtitle: 'Describe any math animation in plain English or Indonesian',
     badge: 'AI',
-    accentGradient: 'from-emerald-500/20 to-teal-500/10 border-emerald-500/40',
+    accentGradient: 'bg-zinc-900 border-zinc-800 hover:border-teal-500/70 hover:bg-zinc-800/80',
     defaultParams: {
       prompt: 'Animate x^2 + 2x = 8 solving for x step by step',
     },

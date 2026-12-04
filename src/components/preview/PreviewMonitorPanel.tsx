@@ -602,12 +602,12 @@ export const PreviewMonitorPanel: React.FC = () => {
                     const id = addManimClipFromPreset(p.id);
                     triggerManimRenderNow(id, 'draft');
                   }}
-                  className={`p-3 rounded-xl bg-gradient-to-br ${p.accentGradient} border hover:brightness-125 transition-all`}
+                  className={`p-3 rounded-xl ${p.accentGradient} border transition-colors`}
                 >
                   <div className="text-xs font-semibold text-zinc-100">
                     {p.title}
                   </div>
-                  <div className="text-[11px] text-zinc-300/80 mt-0.5 line-clamp-2">
+                  <div className="text-[11px] text-zinc-400 mt-0.5 line-clamp-2">
                     {p.subtitle}
                   </div>
                 </button>

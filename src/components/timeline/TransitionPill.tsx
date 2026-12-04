@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { Sparkles } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import type { TimelineTransition } from '../../types/project';
 import { formatTimecode } from '../../utils/time';
@@ -110,7 +109,6 @@ export const TransitionPill: React.FC<TransitionPillProps> = ({
         className="w-2 h-full cursor-ew-resize hover:bg-white/40 rounded-l-full shrink-0"
       />
       <div className="flex-1 min-w-0 px-1 flex items-center justify-center gap-1 pointer-events-none">
-        {isManim && <Sparkles className="w-2.5 h-2.5 shrink-0" />}
         <span className="text-[10px] font-semibold truncate">
           {transition.name.split(' ')[0]}
         </span>

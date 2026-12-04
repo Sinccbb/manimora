@@ -102,6 +102,15 @@ if errorlevel 1 (
     exit /b 1
 )
 
+:: Build Vite frontend and Electron main/preload bundles
+echo [BUILD] Building ManiMora app...
+call npm run build
+if errorlevel 1 (
+    echo [ERROR] npm run build failed. Please check the errors above.
+    pause
+    exit /b 1
+)
+
 :: Copy .env.example to .env if missing
 if not exist ".env" (
     if exist ".env.example" (
