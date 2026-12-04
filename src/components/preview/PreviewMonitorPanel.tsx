@@ -18,8 +18,8 @@ import {
   evaluateClipTransformAtTime,
   evaluateClipVolumeAtTime,
 } from '../../utils/keyframes';
-import { MANIM_PRESETS } from '../../utils/manimPresets';
-import { triggerManimRenderNow } from '../../utils/manimRenderTrigger';
+import { generateCodeFromPreset, MANIM_PRESETS } from '../../utils/manimPresets';
+import { scheduleManimAutoRender, triggerManimRenderNow } from '../../utils/manimRenderTrigger';
 import { formatTimecode } from '../../utils/time';
 
 interface SnapGuide {
@@ -62,6 +62,7 @@ export const PreviewMonitorPanel: React.FC = () => {
   const pushHistory = useProjectStore((s) => s.pushHistory);
   const updateClipTransform = useProjectStore((s) => s.updateClipTransform);
   const updateClipTextOverlay = useProjectStore((s) => s.updateClipTextOverlay);
+  const updateManimConfig = useProjectStore((s) => s.updateManimConfig);
   const addManimClipFromPreset = useProjectStore((s) => s.addManimClipFromPreset);
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -971,6 +972,67 @@ export const PreviewMonitorPanel: React.FC = () => {
               }
               return null;
             })}
+
+            {/* Direct Preview Quick-Edit Bar for selected Dynamic Variable Manim clip */}
+            {(() => {
+              const selDyn = activeVisualClips.find(
+                (c) =>
+                  c.id === selectedClipId &&
+                  c.kind === 'manim' &&
+                  c.manim?.presetId === 'dynamic_variable'
+              );
+              if (!selDyn || !selDyn.manim) return null;
+              const p = selDyn.manim.params ?? {};
+              const curMode = String(p.displayMode || 'formula_values');
+              const curLayout = String(p.resultLayout || 'right');
+              const patchDyn = (patch: Record<string, string>) => {
+                const nextParams = { ...p, ...patch };
+                const nextCode = generateCodeFromPreset('dynamic_variable', nextParams);
+                updateManimConfig(selDyn.id, { params: nextParams, code: nextCode }, false);
+                scheduleManimAutoRender(selDyn.id, 300);
+              };
+              return (
+                <div
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute bottom-2 left-2 right-2 z-50 flex flex-wrap items-center gap-1.5 px-2 py-1.5 rounded-lg bg-zinc-950/90 border border-zinc-700/80 backdrop-blur-md shadow-lg text-[11px]"
+                >
+                  <span className="text-[10px] font-medium text-teal-300 shrink-0">
+                    Formula:
+                  </span>
+                  <input
+                    type="text"
+                    value={String(p.headerLatex ?? '')}
+                    placeholder="e.g. y = (1 + 1/n)^n"
+                    onChange={(e) => patchDyn({ headerLatex: e.target.value })}
+                    className="flex-1 min-w-[110px] bg-zinc-900 border border-zinc-700 focus:border-teal-400 outline-none rounded px-1.5 py-0.5 text-[11px] font-mono text-zinc-100"
+                  />
+                  <select
+                    value={curMode}
+                    onChange={(e) => patchDyn({ displayMode: e.target.value })}
+                    className="bg-zinc-900 border border-zinc-700 rounded px-1.5 py-0.5 text-[10px] text-zinc-200 outline-none"
+                    title="Display Mode"
+                  >
+                    <option value="formula_values">Formula + Values</option>
+                    <option value="live_sub">Live Sub</option>
+                    <option value="inline_number">Direct Number</option>
+                    <option value="counter_only">Counter Only</option>
+                  </select>
+                  {curMode === 'inline_number' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchDyn({ resultLayout: curLayout === 'down' ? 'right' : 'down' })
+                      }
+                      title="Toggle Result Position (Beside vs Below)"
+                      className="px-2 py-0.5 rounded bg-teal-500/20 hover:bg-teal-500/30 border border-teal-500/50 text-teal-200 text-[10px] font-medium shrink-0"
+                    >
+                      {curLayout === 'down' ? 'Below ↓' : 'Side →'}
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
       </div>

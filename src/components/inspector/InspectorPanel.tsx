@@ -134,10 +134,14 @@ export const InspectorPanel: React.FC = () => {
 
   // Listen to Manim progress events for selected clip
   useEffect(() => {
+    setRenderProgress(null);
     if (!window.manimora) return;
     return window.manimora.onManimProgress((ev) => {
       if (ev.clipId === selectedClipId) {
-        setRenderProgress({ percent: ev.percent, message: ev.message });
+        setRenderProgress((prev) => ({
+          percent: ev.percent <= 5 ? ev.percent : Math.max(prev?.percent ?? 0, ev.percent),
+          message: ev.message,
+        }));
         if (ev.percent >= 100) {
           setTimeout(() => setRenderProgress(null), 800);
         }

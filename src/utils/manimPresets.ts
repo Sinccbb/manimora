@@ -169,6 +169,7 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
       depDecimals: 4,
       curve: 'smooth',
       displayMode: 'formula_values',
+      resultLayout: 'right',
       accentColor: '#2dd4bf',
     },
     fields: [
@@ -200,6 +201,15 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
           { label: 'Live Substitution', value: 'live_sub' },
           { label: 'Direct Number (No Variable Labels)', value: 'inline_number' },
           { label: 'Counter Only (n -> y)', value: 'counter_only' },
+        ],
+      },
+      {
+        key: 'resultLayout',
+        label: 'Result Placement',
+        type: 'select',
+        options: [
+          { label: 'Side-by-Side (Beside Formula)', value: 'right' },
+          { label: 'Stacked (Below Formula)', value: 'down' },
         ],
       },
       { key: 'accentColor', label: 'Accent Color', type: 'color' },
@@ -630,6 +640,7 @@ ${plays.join('\n')}${outAnimCode(outDur)}
       ? String(params.curve)
       : 'smooth';
     const displayMode = String(params.displayMode || 'formula_values');
+    const resultLayout = String(params.resultLayout || 'right') === 'down' ? 'DOWN' : 'RIGHT';
     const accent = safeColor(params.accentColor, '#2dd4bf');
     const rawTemplate = headerLatex || expr.replace(/\*\*/g, '^');
     const inlineTemplate = rawTemplate.includes('=')
@@ -693,8 +704,8 @@ ${
     ? `            tpl_rhs = ${pyLit(inlineTemplate)}
             sub_tex = re.sub(r'(?<![a-zA-Z\\\\])' + re.escape(${pyLit(indepVar)}) + r'(?![a-zA-Z])', lambda _m: "{" + v_str + "}", tpl_rhs)
             t1 = MathTex(sub_tex, font_size=48, color=WHITE)
-            t2 = MathTex(f"= {d_str}", font_size=54, color="${accent}")
-            lbl = VGroup(t1, t2).arrange(DOWN, buff=0.35)`
+            t2 = MathTex(f"= {d_str}", font_size=50, color="${accent}")
+            lbl = VGroup(t1, t2).arrange(${resultLayout}, buff=${resultLayout === 'RIGHT' ? '0.28' : '0.35'})`
     : displayMode === 'live_sub'
       ? `            lbl = MathTex(f"${indepVar} = {v_str}", r"\\quad\\Rightarrow\\quad", f"${depVar} = {d_str}", font_size=44, color="${accent}")`
       : displayMode === 'counter_only'

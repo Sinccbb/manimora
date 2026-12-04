@@ -344,8 +344,15 @@ export async function renderManimClip(
 
   onProgress(5, 'Starting Manim...');
 
+  const totalAnims = Math.max(
+    1,
+    (script.match(/\bself\.(play|wait)\s*\(/g) || []).length
+  );
+
   return new Promise<ManimRenderResult>((resolve) => {
     let rawLog = '';
+    let currentAnim = 0;
+    let maxReportedPct = 5;
     const proc = spawn('manim', args, {
       cwd: workDir,
       windowsHide: true,
@@ -357,12 +364,35 @@ export async function renderManimClip(
     const handleChunk = (chunk: Buffer) => {
       const text = chunk.toString('utf-8');
       rawLog += text;
+
+      const animMatches = [...text.matchAll(/Animation\s+(\d+)/gi)];
+      if (animMatches.length > 0) {
+        const latestAnim = Number(animMatches[animMatches.length - 1][1]);
+        if (Number.isFinite(latestAnim)) {
+          currentAnim = Math.max(currentAnim, latestAnim);
+        }
+      }
+
       const pctMatches = [...text.matchAll(/(\d{1,3})%/g)];
       if (pctMatches.length > 0) {
-        const lastPct = Math.min(95, Math.max(10, Number(pctMatches[pctMatches.length - 1][1])));
-        onProgress(lastPct, 'Rendering animation...');
-      } else if (/Animation\s+\d+/i.test(text)) {
-        onProgress(45, 'Rendering animation frames...');
+        const rawPct = Math.min(100, Math.max(0, Number(pctMatches[pctMatches.length - 1][1])));
+        const denom = Math.max(totalAnims, currentAnim + 1);
+        const linearPct = 10 + ((currentAnim + rawPct / 100) / denom) * 84;
+        const nextPct = Math.min(95, Math.max(maxReportedPct, Math.round(linearPct)));
+        if (nextPct > maxReportedPct) {
+          maxReportedPct = nextPct;
+          onProgress(nextPct, 'Rendering animation...');
+        }
+      } else if (animMatches.length > 0) {
+        const denom = Math.max(totalAnims, currentAnim + 1);
+        const approxPct = Math.min(
+          94,
+          Math.max(maxReportedPct, Math.round(10 + (currentAnim / denom) * 84))
+        );
+        if (approxPct > maxReportedPct) {
+          maxReportedPct = approxPct;
+          onProgress(approxPct, 'Rendering animation...');
+        }
       }
     };
 
