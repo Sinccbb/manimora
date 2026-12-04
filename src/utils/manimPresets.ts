@@ -39,20 +39,21 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
     accentGradient: 'bg-zinc-900 border-zinc-800 hover:border-teal-500/70 hover:bg-zinc-800/80',
     defaultParams: {
       steps: [
-        { id: 'step_1', latex: 'x^2 + 2x = 8', highlight: 'none', color: '#2dd4bf' },
+        {
+          id: 'step_1',
+          latex: 'x^2 + 2x = 8',
+          highlight: 'none',
+          color: '#2dd4bf',
+          inDuration: 0.8,
+          holdDuration: 1.2,
+          outDuration: 0.5,
+          speed: 1,
+        },
       ],
       baseColor: '#ffffff',
       accentColor: '#2dd4bf',
-      speed: 1,
-      inDuration: 0.8,
-      holdDuration: 1.5,
-      outDuration: 0.6,
     },
-    fields: [
-      { key: 'baseColor', label: 'Base Text Color', type: 'color' },
-      { key: 'speed', label: 'Animation Speed', type: 'number', min: 0.5, max: 3, step: 0.25 },
-      ...TIMING_FIELDS,
-    ],
+    fields: [{ key: 'baseColor', label: 'Base Text Color', type: 'color' }],
   },
   {
     id: 'function_plot',
@@ -306,6 +307,21 @@ function outAnimCode(outDur: number): string {
   return `\n        if self.mobjects:\n            self.play(*[FadeOut(m) for m in self.mobjects], run_time=${outDur.toFixed(2)})`;
 }
 
+export function getStepTiming(step: EquationStep): {
+  inDur: number;
+  holdDur: number;
+  outDur: number;
+  speed: number;
+  total: number;
+} {
+  const speed = Math.max(0.25, Number(step.speed ?? 1) || 1);
+  const inDur = Math.max(0.1, Number(step.inDuration ?? 0.8));
+  const holdDur = Math.max(0, Number(step.holdDuration ?? 1.0));
+  const outDur = Math.max(0, Number(step.outDuration ?? 0));
+  const total = inDur / speed + holdDur + outDur / speed;
+  return { inDur, holdDur, outDur, speed, total };
+}
+
 export function generateCodeFromPreset(
   presetId: string,
   params: Record<string, ManimParamValue>
@@ -329,15 +345,14 @@ class ManiMoraScene(Scene):
     const steps = normalizeEquationSteps(params);
     const baseColor = safeColor(params.baseColor, '#ffffff');
     const accentFallback = safeColor(params.accentColor ?? params.highlightColor, '#2dd4bf');
-    const speed = Math.max(0.25, Number(params.speed) || 1);
-    const firstRt = Math.max(0.1, inDur / speed).toFixed(2);
-    const rt = (1.0 / speed).toFixed(2);
-    const waitRt = (0.55 / speed).toFixed(2);
 
     const declLines: string[] = [];
     const animLines: string[] = [];
 
     steps.forEach((step, idx) => {
+      const { inDur: sIn, holdDur: sHold, outDur: sOut, speed: sSpeed } = getStepTiming(step);
+      const stepInRt = Math.max(0.1, sIn / sSpeed).toFixed(2);
+      const stepOutRt = Math.max(0.1, sOut / sSpeed).toFixed(2);
       const stepColor =
         step.highlight !== 'none'
           ? safeColor(step.color, accentFallback)
@@ -352,26 +367,22 @@ class ManiMoraScene(Scene):
       );
 
       if (idx === 0) {
-        animLines.push(`        self.play(Write(eq_0), run_time=${firstRt})`);
+        animLines.push(`        self.play(Write(eq_0), run_time=${stepInRt})`);
       } else {
         animLines.push(
-          `        self.play(TransformMatchingTex(eq_${idx - 1}, eq_${idx}), run_time=${rt})`
+          `        self.play(TransformMatchingTex(eq_${idx - 1}, eq_${idx}), run_time=${stepInRt})`
         );
       }
 
       if (step.highlight === 'pulse') {
         animLines.push(
-          `        self.play(Indicate(eq_${idx}, color="${stepColor}"), run_time=0.75)`
+          `        self.play(Indicate(eq_${idx}, color="${stepColor}"), run_time=0.55)`
         );
       } else if (step.highlight === 'box') {
         animLines.push(
           `        box_${idx} = SurroundingRectangle(eq_${idx}, color="${stepColor}", buff=0.28, corner_radius=0.12, stroke_width=4)`
         );
-        animLines.push(`        self.play(Create(box_${idx}), run_time=0.55)`);
-        if (idx < steps.length - 1) {
-          animLines.push(`        self.wait(${waitRt})`);
-          animLines.push(`        self.play(FadeOut(box_${idx}), run_time=0.25)`);
-        }
+        animLines.push(`        self.play(Create(box_${idx}), run_time=0.45)`);
       } else if (step.highlight === 'glow') {
         animLines.push(
           `        glow_outer_${idx} = SurroundingRectangle(eq_${idx}, color="${stepColor}", buff=0.34, corner_radius=0.16, stroke_width=10).set_stroke(opacity=0.28)`
@@ -380,24 +391,28 @@ class ManiMoraScene(Scene):
           `        glow_inner_${idx} = SurroundingRectangle(eq_${idx}, color="${stepColor}", buff=0.28, corner_radius=0.12, stroke_width=4)`
         );
         animLines.push(
-          `        self.play(Create(glow_outer_${idx}), Create(glow_inner_${idx}), run_time=0.6)`
+          `        self.play(Create(glow_outer_${idx}), Create(glow_inner_${idx}), run_time=0.5)`
         );
-        if (idx < steps.length - 1) {
-          animLines.push(`        self.wait(${waitRt})`);
-          animLines.push(
-            `        self.play(FadeOut(glow_outer_${idx}), FadeOut(glow_inner_${idx}), run_time=0.25)`
-          );
-        }
       }
 
-      if (idx < steps.length - 1 && step.highlight !== 'box' && step.highlight !== 'glow') {
-        animLines.push(`        self.wait(${waitRt})`);
+      if (sHold >= 0.05) {
+        animLines.push(`        self.wait(${sHold.toFixed(2)})`);
+      }
+
+      if (step.highlight === 'box' && idx < steps.length - 1) {
+        animLines.push(`        self.play(FadeOut(box_${idx}), run_time=0.2)`);
+      } else if (step.highlight === 'glow' && idx < steps.length - 1) {
+        animLines.push(
+          `        self.play(FadeOut(glow_outer_${idx}), FadeOut(glow_inner_${idx}), run_time=0.2)`
+        );
+      }
+
+      if (sOut > 0.05 && idx === steps.length - 1) {
+        animLines.push(
+          `        if self.mobjects:\n            self.play(*[FadeOut(m) for m in self.mobjects], run_time=${stepOutRt})`
+        );
       }
     });
-
-    if (holdDur > 0.05) {
-      animLines.push(`        self.wait(${holdDur.toFixed(2)})`);
-    }
 
     return `${CREATOR_HEADER}
 
@@ -406,7 +421,7 @@ class ManiMoraScene(Scene):
         add_optional_bg(self)
 ${declLines.join('\n')}
 
-${animLines.join('\n')}${outAnimCode(outDur)}
+${animLines.join('\n')}
 `;
   }
 

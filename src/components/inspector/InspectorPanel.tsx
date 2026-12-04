@@ -33,7 +33,11 @@ import {
 } from '../../utils/aiManim';
 import { hasKeyframeNear } from '../../utils/keyframes';
 import { generateManimMorphCode } from '../../utils/manimMorph';
-import { generateCodeFromPreset, MANIM_PRESETS } from '../../utils/manimPresets';
+import {
+  generateCodeFromPreset,
+  getStepTiming,
+  MANIM_PRESETS,
+} from '../../utils/manimPresets';
 import {
   scheduleManimAutoRender,
   triggerManimRenderNow,
@@ -558,6 +562,13 @@ export const InspectorPanel: React.FC = () => {
 
               const commitSteps = (nextSteps: EquationStep[]) => {
                 handleEasyFieldChange('steps', nextSteps);
+                const total = nextSteps.reduce(
+                  (acc, st) => acc + getStepTiming(st).total,
+                  0
+                );
+                useProjectStore
+                  .getState()
+                  .setClipDuration(selectedClipId, Math.max(0.5, total));
               };
 
               return (
@@ -570,12 +581,18 @@ export const InspectorPanel: React.FC = () => {
                       type="button"
                       onClick={() =>
                         commitSteps([
-                          ...steps,
+                          ...steps.map((s, i) =>
+                            i === steps.length - 1 ? { ...s, outDuration: 0 } : s
+                          ),
                           {
                             id: `step_${Date.now().toString(36)}`,
                             latex: steps[steps.length - 1]?.latex || 'x = 2',
                             highlight: 'none',
                             color: '#2dd4bf',
+                            inDuration: 0.8,
+                            holdDuration: 1.2,
+                            outDuration: 0.5,
+                            speed: 1,
                           },
                         ])
                       }
@@ -683,6 +700,86 @@ export const InspectorPanel: React.FC = () => {
                             />
                           )}
                         </div>
+
+                        {/* Horizontal In | Hold | Out | Speed per Step */}
+                        <div className="grid grid-cols-4 gap-1 pt-0.5">
+                          <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
+                            <span>In</span>
+                            <input
+                              type="number"
+                              min={0.1}
+                              max={30}
+                              step={0.1}
+                              value={Number((st.inDuration ?? 0.8).toFixed(2))}
+                              onChange={(e) => {
+                                const copy = [...steps];
+                                copy[idx] = {
+                                  ...st,
+                                  inDuration: Math.max(0.1, Number(e.target.value) || 0.8),
+                                };
+                                commitSteps(copy);
+                              }}
+                              className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
+                            />
+                          </label>
+                          <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
+                            <span>Hold</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={60}
+                              step={0.1}
+                              value={Number((st.holdDuration ?? 1.2).toFixed(2))}
+                              onChange={(e) => {
+                                const copy = [...steps];
+                                copy[idx] = {
+                                  ...st,
+                                  holdDuration: Math.max(0, Number(e.target.value) || 0),
+                                };
+                                commitSteps(copy);
+                              }}
+                              className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
+                            />
+                          </label>
+                          <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
+                            <span>Out</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={30}
+                              step={0.1}
+                              value={Number((st.outDuration ?? 0).toFixed(2))}
+                              onChange={(e) => {
+                                const copy = [...steps];
+                                copy[idx] = {
+                                  ...st,
+                                  outDuration: Math.max(0, Number(e.target.value) || 0),
+                                };
+                                commitSteps(copy);
+                              }}
+                              className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
+                            />
+                          </label>
+                          <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
+                            <span>Spd</span>
+                            <input
+                              type="number"
+                              min={0.25}
+                              max={4}
+                              step={0.25}
+                              value={Number((st.speed ?? 1).toFixed(2))}
+                              onChange={(e) => {
+                                const copy = [...steps];
+                                copy[idx] = {
+                                  ...st,
+                                  speed: Math.max(0.25, Number(e.target.value) || 1),
+                                };
+                                commitSteps(copy);
+                              }}
+                              className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
+                            />
+                          </label>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -691,14 +788,22 @@ export const InspectorPanel: React.FC = () => {
             })()}
 
             {presetDef ? (
-              presetDef.fields.map((field) => {
-                if (
-                  clip.manim?.presetId === 'formula_callout' &&
-                  field.key === 'boxColor' &&
-                  String(clip.manim?.params?.style ?? 'none') === 'none'
-                ) {
-                  return null;
-                }
+              <>
+                {presetDef.fields.map((field) => {
+                  if (
+                    field.key === 'inDuration' ||
+                    field.key === 'holdDuration' ||
+                    field.key === 'outDuration'
+                  ) {
+                    return null;
+                  }
+                  if (
+                    clip.manim?.presetId === 'formula_callout' &&
+                    field.key === 'boxColor' &&
+                    String(clip.manim?.params?.style ?? 'none') === 'none'
+                  ) {
+                    return null;
+                  }
 
                 const val =
                   clip.manim?.params?.[field.key] ??
@@ -786,7 +891,63 @@ export const InspectorPanel: React.FC = () => {
                     />
                   </label>
                 );
-              })
+              })}
+
+                {/* Compact Horizontal Timing Bar: In | Hold | Out */}
+                {presetDef.fields.some((f) => f.key === 'inDuration') && (
+                  <div className="pt-1 border-t border-zinc-800 space-y-1">
+                    <span className="text-[10px] text-zinc-400">Timing (seconds)</span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(['inDuration', 'holdDuration', 'outDuration'] as const).map(
+                        (tKey) => {
+                          const label =
+                            tKey === 'inDuration'
+                              ? 'In'
+                              : tKey === 'holdDuration'
+                                ? 'Hold'
+                                : 'Out';
+                          const defVal =
+                            tKey === 'inDuration'
+                              ? 0.8
+                              : tKey === 'holdDuration'
+                                ? 1.5
+                                : 0.6;
+                          const curVal = Number(
+                            clip.manim?.params?.[tKey] ??
+                              presetDef.defaultParams[tKey] ??
+                              defVal
+                          );
+                          return (
+                            <label
+                              key={tKey}
+                              className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-400"
+                            >
+                              <span>{label}</span>
+                              <input
+                                type="number"
+                                min={tKey === 'inDuration' ? 0.1 : 0}
+                                max={60}
+                                step={0.1}
+                                value={Number(curVal.toFixed(2))}
+                                onChange={(e) =>
+                                  handleEasyFieldChange(
+                                    tKey,
+                                    Math.max(
+                                      tKey === 'inDuration' ? 0.1 : 0,
+                                      Number(e.target.value) || 0
+                                    )
+                                  )
+                                }
+                                className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
+                              />
+                            </label>
+                          );
+                        }
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
             ) : (
               <p className="text-zinc-400">
                 Custom script clip. Switch to the Code tab to edit Python directly.

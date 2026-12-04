@@ -73,6 +73,12 @@ export interface EquationStep {
   latex: string;
   highlight: EquationHighlightMode;
   color?: string;
+  /** Legacy total step duration (seconds) */
+  duration?: number;
+  inDuration?: number;
+  holdDuration?: number;
+  outDuration?: number;
+  speed?: number;
 }
 
 export type ManimParamValue =

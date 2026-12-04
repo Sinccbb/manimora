@@ -2,9 +2,12 @@ import React from 'react';
 import { useProjectStore } from '../../store/projectStore';
 import type {
   AnimatableProperty,
+  EquationStep,
   Keyframe,
   TimelineClip as TimelineClipType,
 } from '../../types/project';
+import { getStepTiming } from '../../utils/manimPresets';
+import { scheduleManimAutoRender } from '../../utils/manimRenderTrigger';
 import { snapTime } from '../../utils/time';
 
 interface TimelineClipProps {
@@ -36,6 +39,10 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
   const trimClip = useProjectStore((s) => s.trimClip);
   const moveKeyframe = useProjectStore((s) => s.moveKeyframe);
   const deleteKeyframe = useProjectStore((s) => s.deleteKeyframe);
+  const rippleResizeManimPhase = useProjectStore((s) => s.rippleResizeManimPhase);
+  const rippleResizeEquationStep = useProjectStore((s) => s.rippleResizeEquationStep);
+
+  const [dragHint, setDragHint] = React.useState<{ xPct: number; label: string } | null>(null);
 
   const isSelected = selectedClipId === clip.id;
   const left = clip.startTime * zoom;
@@ -173,6 +180,134 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
     window.addEventListener('mouseup', onUp);
   };
 
+  const startPhaseDividerDrag = (
+    e: React.MouseEvent,
+    dividerIndex: 0 | 1,
+    xPct: number
+  ) => {
+    e.stopPropagation();
+    selectClip(clip.id);
+    if (locked) return;
+
+    let lastX = e.clientX;
+    let pushed = false;
+
+    const onMove = (ev: MouseEvent) => {
+      const dx = ev.clientX - lastX;
+      if (!pushed && Math.abs(dx) < 2) return;
+      if (!pushed) {
+        pushHistory();
+        pushed = true;
+      }
+      lastX = ev.clientX;
+      const deltaSeconds = dx / zoom;
+      rippleResizeManimPhase(clip.id, dividerIndex, deltaSeconds, false);
+      const updated = useProjectStore.getState().project.clips[clip.id]?.manim?.params;
+      if (updated) {
+        const i = Number(updated.inDuration ?? 0.8);
+        const h = Number(updated.holdDuration ?? 1.5);
+        const o = Number(updated.outDuration ?? 0.6);
+        setDragHint({
+          xPct,
+          label:
+            dividerIndex === 0
+              ? `In ${i.toFixed(2)}s | Hold ${h.toFixed(2)}s`
+              : `Hold ${h.toFixed(2)}s | Out ${o.toFixed(2)}s`,
+        });
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setDragHint(null);
+      if (pushed) {
+        scheduleManimAutoRender(clip.id, 150);
+      }
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startStepDividerDrag = (
+    e: React.MouseEvent,
+    dividerIndex: number,
+    xPct: number
+  ) => {
+    e.stopPropagation();
+    selectClip(clip.id);
+    if (locked) return;
+
+    let lastX = e.clientX;
+    let pushed = false;
+
+    const onMove = (ev: MouseEvent) => {
+      const dx = ev.clientX - lastX;
+      if (!pushed && Math.abs(dx) < 2) return;
+      if (!pushed) {
+        pushHistory();
+        pushed = true;
+      }
+      lastX = ev.clientX;
+      const deltaSeconds = dx / zoom;
+      rippleResizeEquationStep(clip.id, dividerIndex, deltaSeconds, false);
+      const updatedSteps = useProjectStore.getState().project.clips[clip.id]?.manim?.params
+        ?.steps as EquationStep[] | undefined;
+      if (updatedSteps && updatedSteps[dividerIndex] && updatedSteps[dividerIndex + 1]) {
+        const tA = getStepTiming(updatedSteps[dividerIndex]);
+        const tB = getStepTiming(updatedSteps[dividerIndex + 1]);
+        setDragHint({
+          xPct,
+          label: `S${dividerIndex + 1} ${tA.total.toFixed(2)}s | S${dividerIndex + 2} ${tB.total.toFixed(2)}s`,
+        });
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setDragHint(null);
+      if (pushed) {
+        scheduleManimAutoRender(clip.id, 150);
+      }
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const manimPresetId = clip.kind === 'manim' ? clip.manim?.presetId : undefined;
+  const isEquationMorph =
+    manimPresetId === 'equation_morph' && Array.isArray(clip.manim?.params?.steps);
+  const equationSteps = isEquationMorph
+    ? (clip.manim?.params?.steps as EquationStep[])
+    : [];
+  const stepTimings = equationSteps.map((st) => getStepTiming(st));
+  const totalStepsDur = Math.max(
+    0.1,
+    stepTimings.reduce((acc, t) => acc + t.total, 0)
+  );
+
+  const hasThreePhaseTiming =
+    clip.kind === 'manim' &&
+    !isEquationMorph &&
+    manimPresetId !== 'ai_magic' &&
+    Boolean(clip.manim?.params);
+  const phaseIn = hasThreePhaseTiming
+    ? Math.max(0.1, Number(clip.manim?.params?.inDuration ?? 0.8))
+    : 0;
+  const phaseHold = hasThreePhaseTiming
+    ? Math.max(0.1, Number(clip.manim?.params?.holdDuration ?? 1.5))
+    : 0;
+  const phaseOut = hasThreePhaseTiming
+    ? Math.max(0.1, Number(clip.manim?.params?.outDuration ?? 0.6))
+    : 0;
+  const phaseTotal = Math.max(0.1, phaseIn + phaseHold + phaseOut);
+  const inPct = (phaseIn / phaseTotal) * 100;
+  const holdPct = (phaseHold / phaseTotal) * 100;
+  const outPct = (phaseOut / phaseTotal) * 100;
+
   return (
     <div
       onMouseDown={(e) => {
@@ -206,9 +341,112 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
         title="Trim Start"
       />
 
-      <div className="flex-1 min-w-0 px-1.5 flex items-center gap-1 pointer-events-none overflow-hidden">
+      <div className="flex-1 min-w-0 px-1.5 flex items-center gap-1 pointer-events-none overflow-hidden z-10">
         <span className="text-[11px] font-medium truncate">{clip.name}</span>
       </div>
+
+      {/* 3-Part In | Hold | Out Phase Overlay for Manim Presets */}
+      {hasThreePhaseTiming && (
+        <div className="absolute inset-0 pointer-events-none flex overflow-hidden rounded">
+          <div
+            style={{ width: `${inPct}%` }}
+            className="h-full bg-emerald-400/10 flex items-end justify-start px-1 pb-0.5 overflow-hidden"
+          >
+            {width * (inPct / 100) >= 34 && (
+              <span className="text-[9px] text-emerald-200/80 font-mono truncate">
+                In {phaseIn.toFixed(1)}s
+              </span>
+            )}
+          </div>
+          <div
+            style={{ width: `${holdPct}%` }}
+            className="h-full bg-transparent flex items-end justify-center px-1 pb-0.5 overflow-hidden"
+          >
+            {width * (holdPct / 100) >= 40 && (
+              <span className="text-[9px] text-teal-100/75 font-mono truncate">
+                Hold {phaseHold.toFixed(1)}s
+              </span>
+            )}
+          </div>
+          <div
+            style={{ width: `${outPct}%` }}
+            className="h-full bg-amber-400/10 flex items-end justify-end px-1 pb-0.5 overflow-hidden"
+          >
+            {width * (outPct / 100) >= 36 && (
+              <span className="text-[9px] text-amber-200/80 font-mono truncate">
+                Out {phaseOut.toFixed(1)}s
+              </span>
+            )}
+          </div>
+          {/* Divider 0: In | Hold */}
+          <div
+            onMouseDown={(e) => startPhaseDividerDrag(e, 0, inPct)}
+            style={{ left: `${inPct}%` }}
+            title={`Drag to adjust In / Hold (${phaseIn.toFixed(2)}s | ${phaseHold.toFixed(2)}s)`}
+            className="pointer-events-auto absolute top-0 bottom-0 -translate-x-1/2 w-2.5 cursor-col-resize z-20 flex items-center justify-center group"
+          >
+            <div className="w-px h-full border-l border-dashed border-white/55 group-hover:border-white group-hover:w-0.5" />
+          </div>
+          {/* Divider 1: Hold | Out */}
+          <div
+            onMouseDown={(e) => startPhaseDividerDrag(e, 1, inPct + holdPct)}
+            style={{ left: `${inPct + holdPct}%` }}
+            title={`Drag to adjust Hold / Out (${phaseHold.toFixed(2)}s | ${phaseOut.toFixed(2)}s)`}
+            className="pointer-events-auto absolute top-0 bottom-0 -translate-x-1/2 w-2.5 cursor-col-resize z-20 flex items-center justify-center group"
+          >
+            <div className="w-px h-full border-l border-dashed border-white/55 group-hover:border-white group-hover:w-0.5" />
+          </div>
+        </div>
+      )}
+
+      {/* Per-Step Separate Segments & Dividers for Equation Morph */}
+      {isEquationMorph && equationSteps.length > 0 && (
+        <div className="absolute inset-0 pointer-events-none flex overflow-hidden rounded">
+          {stepTimings.map((t, idx) => {
+            const pct = (t.total / totalStepsDur) * 100;
+            const prevTotal = stepTimings
+              .slice(0, idx)
+              .reduce((acc, item) => acc + item.total, 0);
+            const leftPct = (prevTotal / totalStepsDur) * 100;
+            return (
+              <React.Fragment key={equationSteps[idx]?.id ?? idx}>
+                <div
+                  style={{ width: `${pct}%` }}
+                  className={`h-full flex items-end justify-center px-1 pb-0.5 overflow-hidden ${
+                    idx % 2 === 0 ? 'bg-teal-400/10' : 'bg-cyan-400/5'
+                  }`}
+                >
+                  {width * (pct / 100) >= 34 && (
+                    <span className="text-[9px] text-teal-100/85 font-mono truncate">
+                      S{idx + 1} • {t.total.toFixed(1)}s
+                    </span>
+                  )}
+                </div>
+                {idx > 0 && (
+                  <div
+                    onMouseDown={(e) => startStepDividerDrag(e, idx - 1, leftPct)}
+                    style={{ left: `${leftPct}%` }}
+                    title={`Drag to adjust Step ${idx} / Step ${idx + 1}`}
+                    className="pointer-events-auto absolute top-0 bottom-0 -translate-x-1/2 w-2.5 cursor-col-resize z-20 flex items-center justify-center group"
+                  >
+                    <div className="w-px h-full border-l border-dashed border-teal-200/70 group-hover:border-white group-hover:w-0.5" />
+                  </div>
+                )}
+              </React.Fragment>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Live Divider Drag Tooltip */}
+      {dragHint && (
+        <div
+          style={{ left: `${dragHint.xPct}%` }}
+          className="absolute -top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-neutral-950/95 border border-teal-400/60 text-[10px] text-teal-100 font-mono whitespace-nowrap pointer-events-none z-30 shadow"
+        >
+          {dragHint.label}
+        </div>
+      )}
 
       {/* Right Trim Handle */}
       <div

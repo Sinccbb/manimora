@@ -5,6 +5,7 @@ import type {
   AudioState,
   ClipKind,
   EasingType,
+  EquationStep,
   ManimClipConfig,
   MediaAsset,
   ProjectData,
@@ -22,7 +23,7 @@ import {
   createDefaultTransform,
   createId,
 } from '../utils/projectIO';
-import { generateCodeFromPreset, MANIM_PRESETS } from '../utils/manimPresets';
+import { generateCodeFromPreset, getStepTiming, MANIM_PRESETS } from '../utils/manimPresets';
 import { clamp } from '../utils/time';
 
 const MAX_HISTORY = 50;
@@ -154,6 +155,18 @@ interface ProjectStoreState {
   updateClipTransform: (
     clipId: string,
     patch: Partial<TransformState>,
+    recordHistory?: boolean
+  ) => void;
+  rippleResizeManimPhase: (
+    clipId: string,
+    dividerIndex: 0 | 1,
+    deltaSeconds: number,
+    recordHistory?: boolean
+  ) => void;
+  rippleResizeEquationStep: (
+    clipId: string,
+    dividerIndex: number,
+    deltaSeconds: number,
     recordHistory?: boolean
   ) => void;
   centerClipOnCanvas: (clipId?: string) => void;
@@ -522,16 +535,31 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         const track = proj.tracks[trackId];
         if (!track || track.locked) return proj;
 
+        const initialDuration =
+          preset.id === 'equation_morph' && Array.isArray(preset.defaultParams.steps)
+            ? Math.max(
+                0.5,
+                (preset.defaultParams.steps as EquationStep[]).reduce(
+                  (acc, st) => acc + getStepTiming(st).total,
+                  0
+                )
+              )
+            : preset.id === 'dynamic_variable'
+              ? Math.max(0.8, Number(preset.defaultParams.duration ?? 4.0))
+              : Math.max(
+                  0.5,
+                  Number(preset.defaultParams.inDuration ?? 0.8) +
+                    Number(preset.defaultParams.holdDuration ?? 1.5) +
+                    Number(preset.defaultParams.outDuration ?? 0.6)
+                );
+
         const newClip: TimelineClip = {
           id: clipId,
           trackId,
           kind: 'manim',
           name: preset.title,
           startTime: s.playheadTime,
-          duration:
-            preset.id === 'dynamic_variable'
-              ? Math.max(0.8, Number(preset.defaultParams.duration ?? 4.0))
-              : 5,
+          duration: initialDuration,
           sourceIn: 0,
           speed: 1,
           transform: createDefaultTransform(),
@@ -594,6 +622,127 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
               [clipId]: {
                 ...clip,
                 manim: { ...clip.manim, ...patch },
+              },
+            },
+          };
+        },
+        recordHistory
+      )
+    ),
+
+  rippleResizeManimPhase: (clipId, dividerIndex, deltaSeconds, recordHistory = false) =>
+    set((s) =>
+      withHistory(
+        s,
+        (proj) => {
+          const clip = proj.clips[clipId];
+          if (!clip || !clip.manim || clip.manim.presetId === 'equation_morph') return proj;
+          const params = clip.manim.params ?? {};
+          const inDur = Math.max(0.1, Number(params.inDuration ?? 0.8));
+          const holdDur = Math.max(0.1, Number(params.holdDuration ?? 1.5));
+          const outDur = Math.max(0.1, Number(params.outDuration ?? 0.6));
+          const MIN_PHASE = 0.1;
+
+          let nextIn = inDur;
+          let nextHold = holdDur;
+          let nextOut = outDur;
+
+          if (dividerIndex === 0) {
+            const clamped = clamp(deltaSeconds, -(inDur - MIN_PHASE), holdDur - MIN_PHASE);
+            nextIn = Math.round((inDur + clamped) * 100) / 100;
+            nextHold = Math.round((holdDur - clamped) * 100) / 100;
+          } else {
+            const clamped = clamp(deltaSeconds, -(holdDur - MIN_PHASE), outDur - MIN_PHASE);
+            nextHold = Math.round((holdDur + clamped) * 100) / 100;
+            nextOut = Math.round((outDur - clamped) * 100) / 100;
+          }
+
+          const nextParams = {
+            ...params,
+            inDuration: nextIn,
+            holdDuration: nextHold,
+            outDuration: nextOut,
+          };
+          const nextCode = clip.manim.presetId
+            ? generateCodeFromPreset(clip.manim.presetId, nextParams)
+            : clip.manim.code;
+
+          return {
+            ...proj,
+            clips: {
+              ...proj.clips,
+              [clipId]: {
+                ...clip,
+                manim: {
+                  ...clip.manim,
+                  params: nextParams,
+                  code: nextCode,
+                },
+              },
+            },
+          };
+        },
+        recordHistory
+      )
+    ),
+
+  rippleResizeEquationStep: (clipId, dividerIndex, deltaSeconds, recordHistory = false) =>
+    set((s) =>
+      withHistory(
+        s,
+        (proj) => {
+          const clip = proj.clips[clipId];
+          if (!clip || !clip.manim || clip.manim.presetId !== 'equation_morph') return proj;
+          const rawSteps = clip.manim.params?.steps;
+          if (!Array.isArray(rawSteps)) return proj;
+          const steps = rawSteps as EquationStep[];
+          if (dividerIndex < 0 || dividerIndex >= steps.length - 1) return proj;
+
+          const stepA = steps[dividerIndex];
+          const stepB = steps[dividerIndex + 1];
+          const tA = getStepTiming(stepA);
+          const tB = getStepTiming(stepB);
+          const MIN_HOLD = 0.2;
+          const clamped = clamp(deltaSeconds, -(tA.holdDur - MIN_HOLD), tB.holdDur - MIN_HOLD);
+          const nextHoldA = Math.round((tA.holdDur + clamped) * 100) / 100;
+          const nextHoldB = Math.round((tB.holdDur - clamped) * 100) / 100;
+
+          const nextSteps = steps.map((st, idx) => {
+            if (idx === dividerIndex) {
+              return {
+                ...st,
+                inDuration: tA.inDur,
+                holdDuration: nextHoldA,
+                outDuration: tA.outDur,
+                speed: tA.speed,
+              };
+            }
+            if (idx === dividerIndex + 1) {
+              return {
+                ...st,
+                inDuration: tB.inDur,
+                holdDuration: nextHoldB,
+                outDuration: tB.outDur,
+                speed: tB.speed,
+              };
+            }
+            return st;
+          });
+
+          const nextParams = { ...clip.manim.params, steps: nextSteps };
+          const nextCode = generateCodeFromPreset('equation_morph', nextParams);
+
+          return {
+            ...proj,
+            clips: {
+              ...proj.clips,
+              [clipId]: {
+                ...clip,
+                manim: {
+                  ...clip.manim,
+                  params: nextParams,
+                  code: nextCode,
+                },
               },
             },
           };
