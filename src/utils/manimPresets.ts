@@ -198,6 +198,7 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
         options: [
           { label: 'Formula + Live Values', value: 'formula_values' },
           { label: 'Live Substitution', value: 'live_sub' },
+          { label: 'Direct Number (No Variable Labels)', value: 'inline_number' },
           { label: 'Counter Only (n -> y)', value: 'counter_only' },
         ],
       },
@@ -630,8 +631,13 @@ ${plays.join('\n')}${outAnimCode(outDur)}
       : 'smooth';
     const displayMode = String(params.displayMode || 'formula_values');
     const accent = safeColor(params.accentColor, '#2dd4bf');
+    const rawTemplate = headerLatex || expr.replace(/\*\*/g, '^');
+    const inlineTemplate = rawTemplate.includes('=')
+      ? rawTemplate.replace(/^\s*[^=]+=\s*/, '')
+      : rawTemplate;
 
     return `${CREATOR_HEADER}import math
+import re
 
 
 def safe_fit(mob):
@@ -671,7 +677,7 @@ class ManiMoraScene(Scene):
         add_optional_bg(self)
         tracker = ValueTracker(${rangeMin})
 ${
-  headerLatex && displayMode !== 'counter_only'
+  headerLatex && displayMode !== 'counter_only' && displayMode !== 'inline_number'
     ? `        header = safe_fit(MathTex(${pyLit(headerLatex)}, font_size=46, color=WHITE)).to_edge(UP, buff=0.6)
         self.add(header)`
     : ''
@@ -683,13 +689,19 @@ ${
             v_str = f"{v:.${indepDec}f}"
             d_str = f"{d:.${depDec}f}"
 ${
-  displayMode === 'live_sub'
-    ? `            lbl = MathTex(f"${indepVar} = {v_str}", r"\\quad\\Rightarrow\\quad", f"${depVar} = {d_str}", font_size=44, color="${accent}")`
-    : displayMode === 'counter_only'
-      ? `            t1 = MathTex(f"${indepVar} = {v_str}", font_size=52, color=WHITE)
+  displayMode === 'inline_number'
+    ? `            tpl_rhs = ${pyLit(inlineTemplate)}
+            sub_tex = re.sub(r'(?<![a-zA-Z\\\\])' + re.escape(${pyLit(indepVar)}) + r'(?![a-zA-Z])', lambda _m: "{" + v_str + "}", tpl_rhs)
+            t1 = MathTex(sub_tex, font_size=48, color=WHITE)
+            t2 = MathTex(f"= {d_str}", font_size=54, color="${accent}")
+            lbl = VGroup(t1, t2).arrange(DOWN, buff=0.35)`
+    : displayMode === 'live_sub'
+      ? `            lbl = MathTex(f"${indepVar} = {v_str}", r"\\quad\\Rightarrow\\quad", f"${depVar} = {d_str}", font_size=44, color="${accent}")`
+      : displayMode === 'counter_only'
+        ? `            t1 = MathTex(f"${indepVar} = {v_str}", font_size=52, color=WHITE)
             t2 = MathTex(f"${depVar} = {d_str}", font_size=56, color="${accent}")
             lbl = VGroup(t1, t2).arrange(DOWN, buff=0.4)`
-      : `            t1 = MathTex(f"${indepVar} = {v_str}", font_size=48, color=WHITE)
+        : `            t1 = MathTex(f"${indepVar} = {v_str}", font_size=48, color=WHITE)
             t2 = MathTex(f"${depVar} = {d_str}", font_size=54, color="${accent}")
             lbl = VGroup(t1, t2).arrange(DOWN, buff=0.35).shift(DOWN * 0.35)`
 }

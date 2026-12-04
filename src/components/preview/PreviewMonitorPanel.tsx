@@ -112,7 +112,7 @@ export const PreviewMonitorPanel: React.FC = () => {
     let last = performance.now();
 
     const tick = (now: number) => {
-      const dt = (now - last) / 1000;
+      const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
       last = now;
       const state = useProjectStore.getState();
       const next = state.playheadTime + dt;
@@ -170,58 +170,64 @@ export const PreviewMonitorPanel: React.FC = () => {
     return result;
   }, [project, playheadTime]);
 
+  const syncMediaElement = (
+    el: HTMLMediaElement,
+    clip: TimelineClip,
+    currentPlayhead: number,
+    playing: boolean,
+    isAudioOnly = false
+  ) => {
+    const localTime = Math.max(0, currentPlayhead - clip.startTime);
+    const speed = Math.max(0.25, Math.min(4, clip.speed || 1));
+    let targetTime = Math.max(0, clip.sourceIn + localTime * speed);
+    if (Number.isFinite(el.duration) && el.duration > 0) {
+      targetTime = Math.min(targetTime, Math.max(0, el.duration - 0.03));
+    }
+
+    if (Math.abs(el.playbackRate - speed) > 0.01) {
+      el.playbackRate = speed;
+    }
+
+    const driftThreshold = playing ? 0.25 : 0.03;
+    if (el.readyState >= 1 && !el.seeking && Math.abs(el.currentTime - targetTime) > driftThreshold) {
+      el.currentTime = targetTime;
+    }
+
+    if (clip.kind === 'video' || isAudioOnly) {
+      const track = project.tracks[clip.trackId];
+      const muted = Boolean(track?.muted || clip.audio.muted);
+      el.muted = muted;
+      if (!muted) {
+        el.volume = Math.min(1, evaluateClipVolumeAtTime(clip, localTime));
+      }
+    }
+
+    if (playing && el.paused && el.readyState >= 2) {
+      el.play().catch(() => {});
+    } else if (!playing && !el.paused) {
+      el.pause();
+    }
+  };
+
   // Sync video & Manim <video> elements
   useEffect(() => {
     for (const clip of activeVisualClips) {
       if (clip.kind !== 'video' && clip.kind !== 'manim') continue;
       const el = videoRefs.current[clip.id];
       if (!el) continue;
-
-      const localTime = Math.max(0, playheadTime - clip.startTime);
-      const targetTime = clip.sourceIn + localTime * clip.speed;
-      if (Math.abs(el.currentTime - targetTime) > 0.08) {
-        el.currentTime = Math.max(0, targetTime);
-      }
-
-      if (clip.kind === 'video') {
-        const track = project.tracks[clip.trackId];
-        const muted = Boolean(track?.muted || clip.audio.muted);
-        el.muted = muted;
-        if (!muted) {
-          el.volume = Math.min(1, evaluateClipVolumeAtTime(clip, localTime));
-        }
-      }
-
-      if (isPlaying && el.paused) {
-        el.play().catch(() => {});
-      } else if (!isPlaying && !el.paused) {
-        el.pause();
-      }
+      syncMediaElement(el, clip, playheadTime, isPlaying, false);
     }
   }, [activeVisualClips, playheadTime, isPlaying, project.tracks]);
 
   // Sync standalone <audio> elements
   useEffect(() => {
-    for (const { clip, trackMuted } of activeAudioClips) {
+    for (const { clip } of activeAudioClips) {
       if (clip.kind !== 'audio') continue;
       const el = audioRefs.current[clip.id];
       if (!el) continue;
-
-      const localTime = Math.max(0, playheadTime - clip.startTime);
-      const targetTime = clip.sourceIn + localTime * clip.speed;
-      if (Math.abs(el.currentTime - targetTime) > 0.08) {
-        el.currentTime = Math.max(0, targetTime);
-      }
-      el.muted = trackMuted || clip.audio.muted;
-      el.volume = Math.min(1, evaluateClipVolumeAtTime(clip, localTime));
-
-      if (isPlaying && el.paused) {
-        el.play().catch(() => {});
-      } else if (!isPlaying && !el.paused) {
-        el.pause();
-      }
+      syncMediaElement(el, clip, playheadTime, isPlaying, true);
     }
-  }, [activeAudioClips, playheadTime, isPlaying]);
+  }, [activeAudioClips, playheadTime, isPlaying, project.tracks]);
 
   const startCanvasDrag = (e: React.MouseEvent, clip: TimelineClip) => {
     e.stopPropagation();
@@ -578,6 +584,16 @@ export const PreviewMonitorPanel: React.FC = () => {
             }}
             src={window.manimora.toMediaUrl(asset.filePath)}
             preload="auto"
+            onLoadedMetadata={(e) => {
+              const st = useProjectStore.getState();
+              syncMediaElement(e.currentTarget, clip, st.playheadTime, st.isPlaying, true);
+            }}
+            onCanPlay={(e) => {
+              const st = useProjectStore.getState();
+              if (st.isPlaying && e.currentTarget.paused) {
+                e.currentTarget.play().catch(() => {});
+              }
+            }}
           />
         );
       })}
@@ -708,7 +724,18 @@ export const PreviewMonitorPanel: React.FC = () => {
                         }}
                         src={window.manimora.toMediaUrl(asset.filePath)}
                         className="max-w-full max-h-full object-contain pointer-events-none"
+                        preload="auto"
                         playsInline
+                        onLoadedMetadata={(e) => {
+                          const st = useProjectStore.getState();
+                          syncMediaElement(e.currentTarget, clip, st.playheadTime, st.isPlaying, false);
+                        }}
+                        onCanPlay={(e) => {
+                          const st = useProjectStore.getState();
+                          if (st.isPlaying && e.currentTarget.paused) {
+                            e.currentTarget.play().catch(() => {});
+                          }
+                        }}
                       />
                     ) : clip.kind === 'image' && asset && window.manimora ? (
                       <img
@@ -725,8 +752,19 @@ export const PreviewMonitorPanel: React.FC = () => {
                           }}
                           src={window.manimora.toMediaUrl(clip.manim.outputPath)}
                           className="w-full h-full object-contain pointer-events-none"
+                          preload="auto"
                           playsInline
                           muted
+                          onLoadedMetadata={(e) => {
+                            const st = useProjectStore.getState();
+                            syncMediaElement(e.currentTarget, clip, st.playheadTime, st.isPlaying, false);
+                          }}
+                          onCanPlay={(e) => {
+                            const st = useProjectStore.getState();
+                            if (st.isPlaying && e.currentTarget.paused) {
+                              e.currentTarget.play().catch(() => {});
+                            }
+                          }}
                         />
                       ) : (
                         <div className="px-4 py-2.5 rounded-xl bg-teal-500/15 border border-teal-400/50 backdrop-blur-sm flex items-center gap-2 text-teal-200 pointer-events-none">
