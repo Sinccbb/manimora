@@ -692,29 +692,59 @@ export const InspectorPanel: React.FC = () => {
                         {/* Horizontal In/Morph | Hold | (Out on last step) | Speed */}
                         {(() => {
                           const isLastStep = idx === steps.length - 1;
+                          const allTrans = Object.values(
+                            useProjectStore.getState().project.transitions ?? {}
+                          );
+                          const inLockedByTransition =
+                            idx === 0 &&
+                            allTrans.some(
+                              (tr) =>
+                                tr.placement === 'between' &&
+                                tr.rightClipId === selectedClipId
+                            );
+                          const outLockedByTransition =
+                            isLastStep &&
+                            allTrans.some(
+                              (tr) =>
+                                tr.placement === 'between' &&
+                                tr.leftClipId === selectedClipId
+                            );
                           return (
                             <div
                               className={`grid gap-1 pt-0.5 ${
                                 isLastStep ? 'grid-cols-4' : 'grid-cols-3'
                               }`}
                             >
-                              <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
-                                <span>{idx === 0 ? 'In' : 'Morph'}</span>
+                              <label
+                                title={
+                                  inLockedByTransition
+                                    ? 'Locked to 0s by glued transition — remove transition to unlock'
+                                    : undefined
+                                }
+                                className={`flex items-center gap-1 border rounded px-1.5 py-0.5 text-[10px] ${
+                                  inLockedByTransition
+                                    ? 'bg-zinc-950/50 border-teal-500/30 text-teal-300/80 opacity-75'
+                                    : 'bg-zinc-950 border-zinc-800 text-zinc-400'
+                                }`}
+                              >
+                                <span>{idx === 0 ? (inLockedByTransition ? 'Glued' : 'In') : 'Morph'}</span>
                                 <input
                                   type="number"
-                                  min={0.1}
+                                  min={0}
                                   max={30}
                                   step={0.1}
+                                  disabled={inLockedByTransition}
                                   value={Number((st.inDuration ?? 0.8).toFixed(2))}
                                   onChange={(e) => {
                                     const copy = [...steps];
+                                    const parsed = Number(e.target.value);
                                     copy[idx] = {
                                       ...st,
-                                      inDuration: Math.max(0.1, Number(e.target.value) || 0.8),
+                                      inDuration: Math.max(0, Number.isFinite(parsed) ? parsed : 0),
                                     };
                                     commitSteps(copy);
                                   }}
-                                  className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
+                                  className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right disabled:cursor-not-allowed"
                                 />
                               </label>
                               <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
@@ -727,9 +757,10 @@ export const InspectorPanel: React.FC = () => {
                                   value={Number((st.holdDuration ?? 1.2).toFixed(2))}
                                   onChange={(e) => {
                                     const copy = [...steps];
+                                    const parsed = Number(e.target.value);
                                     copy[idx] = {
                                       ...st,
-                                      holdDuration: Math.max(0, Number(e.target.value) || 0),
+                                      holdDuration: Math.max(0, Number.isFinite(parsed) ? parsed : 0),
                                     };
                                     commitSteps(copy);
                                   }}
@@ -737,23 +768,36 @@ export const InspectorPanel: React.FC = () => {
                                 />
                               </label>
                               {isLastStep && (
-                                <label className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded px-1.5 py-0.5 text-[10px] text-zinc-400">
-                                  <span>Out</span>
+                                <label
+                                  title={
+                                    outLockedByTransition
+                                      ? 'Locked to 0s by glued transition — remove transition to unlock'
+                                      : undefined
+                                  }
+                                  className={`flex items-center gap-1 border rounded px-1.5 py-0.5 text-[10px] ${
+                                    outLockedByTransition
+                                      ? 'bg-zinc-950/50 border-teal-500/30 text-teal-300/80 opacity-75'
+                                      : 'bg-zinc-950 border-zinc-800 text-zinc-400'
+                                  }`}
+                                >
+                                  <span>{outLockedByTransition ? 'Glued' : 'Out'}</span>
                                   <input
                                     type="number"
                                     min={0}
                                     max={30}
                                     step={0.1}
+                                    disabled={outLockedByTransition}
                                     value={Number((st.outDuration ?? 0.5).toFixed(2))}
                                     onChange={(e) => {
                                       const copy = [...steps];
+                                      const parsed = Number(e.target.value);
                                       copy[idx] = {
                                         ...st,
-                                        outDuration: Math.max(0, Number(e.target.value) || 0),
+                                        outDuration: Math.max(0, Number.isFinite(parsed) ? parsed : 0),
                                       };
                                       commitSteps(copy);
                                     }}
-                                    className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
+                                    className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right disabled:cursor-not-allowed"
                                   />
                                 </label>
                               )}
@@ -893,18 +937,44 @@ export const InspectorPanel: React.FC = () => {
               })}
 
                 {/* Compact Horizontal Timing Bar: In | Hold | Out */}
-                {presetDef.fields.some((f) => f.key === 'inDuration') && (
+                {presetDef.fields.some((f) => f.key === 'inDuration') && (() => {
+                  const allTrans = Object.values(
+                    useProjectStore.getState().project.transitions ?? {}
+                  );
+                  const isInGlued =
+                    presetDef.id !== 'dynamic_variable' &&
+                    allTrans.some(
+                      (tr) => tr.placement === 'between' && tr.rightClipId === selectedClipId
+                    );
+                  const isOutGlued = allTrans.some(
+                    (tr) => tr.placement === 'between' && tr.leftClipId === selectedClipId
+                  );
+                  return (
                   <div className="pt-1 border-t border-zinc-800 space-y-1">
-                    <span className="text-[10px] text-zinc-400">Timing (seconds)</span>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] text-zinc-400">Timing (seconds)</span>
+                      {(isInGlued || isOutGlued) && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-teal-500/15 border border-teal-500/35 text-teal-300 font-medium">
+                          Glued by Transition (0s)
+                        </span>
+                      )}
+                    </div>
                     <div className="grid grid-cols-3 gap-1.5">
                       {(['inDuration', 'holdDuration', 'outDuration'] as const).map(
                         (tKey) => {
+                          const lockedByGlue =
+                            (tKey === 'inDuration' && isInGlued) ||
+                            (tKey === 'outDuration' && isOutGlued);
                           const label =
                             tKey === 'inDuration'
-                              ? 'In'
+                              ? isInGlued
+                                ? 'Glued'
+                                : 'In'
                               : tKey === 'holdDuration'
                                 ? 'Hold'
-                                : 'Out';
+                                : isOutGlued
+                                  ? 'Glued'
+                                  : 'Out';
                           const defVal =
                             tKey === 'inDuration'
                               ? 0.8
@@ -919,25 +989,33 @@ export const InspectorPanel: React.FC = () => {
                           return (
                             <label
                               key={tKey}
-                              className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 rounded px-2 py-1 text-[11px] text-zinc-400"
+                              title={
+                                lockedByGlue
+                                  ? 'Controlled by glued transition — remove transition to unlock'
+                                  : undefined
+                              }
+                              className={`flex items-center gap-1 border rounded px-2 py-1 text-[11px] ${
+                                lockedByGlue
+                                  ? 'bg-zinc-950/60 border-teal-500/35 text-teal-300/80 opacity-75'
+                                  : 'bg-zinc-900 border-zinc-800 text-zinc-400'
+                              }`}
                             >
                               <span>{label}</span>
                               <input
                                 type="number"
-                                min={tKey === 'inDuration' ? 0.1 : 0}
+                                min={0}
                                 max={60}
                                 step={0.1}
+                                disabled={lockedByGlue}
                                 value={Number(curVal.toFixed(2))}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const parsed = Number(e.target.value);
                                   handleEasyFieldChange(
                                     tKey,
-                                    Math.max(
-                                      tKey === 'inDuration' ? 0.1 : 0,
-                                      Number(e.target.value) || 0
-                                    )
-                                  )
-                                }
-                                className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right"
+                                    Math.max(0, Number.isFinite(parsed) ? parsed : 0)
+                                  );
+                                }}
+                                className="w-full min-w-0 bg-transparent text-zinc-100 font-mono outline-none text-right disabled:cursor-not-allowed"
                               />
                             </label>
                           );
@@ -945,7 +1023,8 @@ export const InspectorPanel: React.FC = () => {
                       )}
                     </div>
                   </div>
-                )}
+                  );
+                })()}
               </>
             ) : (
               <p className="text-zinc-400">

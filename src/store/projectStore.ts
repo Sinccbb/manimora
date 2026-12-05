@@ -394,7 +394,12 @@ function suppressClipEdgeForMorph(
     return { clip, changed: false };
   }
   const presetId = clip.manim.presetId;
-  if (!presetId || presetId === 'ai_magic' || presetId === 'blank_scene' || presetId === 'dynamic_variable') {
+  if (
+    !presetId ||
+    presetId === 'ai_magic' ||
+    presetId === 'blank_scene' ||
+    (presetId === 'dynamic_variable' && edge === 'in')
+  ) {
     return { clip, changed: false };
   }
   const params = { ...(clip.manim.params ?? {}) };
@@ -1037,22 +1042,34 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         (proj) => {
           const clip = proj.clips[clipId];
           if (!clip || !clip.manim || clip.manim.presetId === 'equation_morph') return proj;
+          const transitions = Object.values(proj.transitions ?? {});
+          const inGlued = transitions.some(
+            (tr) => tr.placement === 'between' && tr.rightClipId === clipId
+          );
+          const outGlued = transitions.some(
+            (tr) => tr.placement === 'between' && tr.leftClipId === clipId
+          );
+          if ((dividerIndex === 0 && inGlued) || (dividerIndex === 1 && outGlued)) {
+            return proj;
+          }
+
           const params = clip.manim.params ?? {};
-          const inDur = Math.max(0.1, Number(params.inDuration ?? 0.8));
+          const inDur = Math.max(0, Number(params.inDuration ?? 0.8));
           const holdDur = Math.max(0.1, Number(params.holdDuration ?? 1.5));
-          const outDur = Math.max(0.1, Number(params.outDuration ?? 0.6));
-          const MIN_PHASE = 0.1;
+          const outDur = Math.max(0, Number(params.outDuration ?? 0.6));
+          const MIN_EDGE = 0;
+          const MIN_HOLD = 0.1;
 
           let nextIn = inDur;
           let nextHold = holdDur;
           let nextOut = outDur;
 
           if (dividerIndex === 0) {
-            const clamped = clamp(deltaSeconds, -(inDur - MIN_PHASE), holdDur - MIN_PHASE);
+            const clamped = clamp(deltaSeconds, -(inDur - MIN_EDGE), holdDur - MIN_HOLD);
             nextIn = Math.round((inDur + clamped) * 100) / 100;
             nextHold = Math.round((holdDur - clamped) * 100) / 100;
           } else {
-            const clamped = clamp(deltaSeconds, -(holdDur - MIN_PHASE), outDur - MIN_PHASE);
+            const clamped = clamp(deltaSeconds, -(holdDur - MIN_HOLD), outDur - MIN_EDGE);
             nextHold = Math.round((holdDur + clamped) * 100) / 100;
             nextOut = Math.round((outDur - clamped) * 100) / 100;
           }
@@ -1351,19 +1368,17 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
           let leftClip = nextClips[input.leftClipId];
           let rightClip = nextClips[input.rightClipId];
 
-          if (input.kind.startsWith('manim_')) {
-            const supL = suppressClipEdgeForMorph(leftClip, 'out');
-            if (supL.changed) {
-              leftClip = supL.clip;
-              nextClips[leftClip.id] = leftClip;
-              clipsToReRender.push(leftClip.id);
-            }
-            const supR = suppressClipEdgeForMorph(rightClip, 'in');
-            if (supR.changed) {
-              rightClip = supR.clip;
-              nextClips[rightClip.id] = rightClip;
-              clipsToReRender.push(rightClip.id);
-            }
+          const supL = suppressClipEdgeForMorph(leftClip, 'out');
+          if (supL.changed) {
+            leftClip = supL.clip;
+            nextClips[leftClip.id] = leftClip;
+            clipsToReRender.push(leftClip.id);
+          }
+          const supR = suppressClipEdgeForMorph(rightClip, 'in');
+          if (supR.changed) {
+            rightClip = supR.clip;
+            nextClips[rightClip.id] = rightClip;
+            clipsToReRender.push(rightClip.id);
           }
 
           const seam = Math.round((leftClip.startTime + leftClip.duration) * 1000) / 1000;
@@ -1480,7 +1495,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         delete nextTransitions[targetId];
         const nextClips = { ...proj.clips };
 
-        if (target.kind.startsWith('manim_') && target.placement === 'between') {
+        if (target.placement === 'between') {
           if (target.leftClipId && nextClips[target.leftClipId]) {
             const resL = restoreClipEdgeAfterMorph(nextClips[target.leftClipId], 'out');
             if (resL.changed) {

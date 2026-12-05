@@ -315,19 +315,27 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
     stepTimings.reduce((acc, t) => acc + t.total, 0)
   );
 
+  const allTransitions = useProjectStore((s) => s.project.transitions ?? {});
+  const isInGlued = Object.values(allTransitions).some(
+    (tr) => tr.placement === 'between' && tr.rightClipId === clip.id
+  );
+  const isOutGlued = Object.values(allTransitions).some(
+    (tr) => tr.placement === 'between' && tr.leftClipId === clip.id
+  );
+
   const hasThreePhaseTiming =
     clip.kind === 'manim' &&
     !isEquationMorph &&
     manimPresetId !== 'ai_magic' &&
     Boolean(clip.manim?.params);
   const phaseIn = hasThreePhaseTiming
-    ? Math.max(0.1, Number(clip.manim?.params?.inDuration ?? 0.8))
+    ? Math.max(0, Number(clip.manim?.params?.inDuration ?? 0.8))
     : 0;
   const phaseHold = hasThreePhaseTiming
     ? Math.max(0.1, Number(clip.manim?.params?.holdDuration ?? 1.5))
     : 0;
   const phaseOut = hasThreePhaseTiming
-    ? Math.max(0.1, Number(clip.manim?.params?.outDuration ?? 0.6))
+    ? Math.max(0, Number(clip.manim?.params?.outDuration ?? 0.6))
     : 0;
   const phaseTotal = Math.max(0.1, phaseIn + phaseHold + phaseOut);
   const inPct = (phaseIn / phaseTotal) * 100;
@@ -405,23 +413,27 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
             )}
           </div>
           {/* Divider 0: In | Hold */}
-          <div
-            onMouseDown={(e) => startPhaseDividerDrag(e, 0, inPct)}
-            style={{ left: `${inPct}%` }}
-            title={`Drag to adjust In / Hold (${phaseIn.toFixed(2)}s | ${phaseHold.toFixed(2)}s)`}
-            className="pointer-events-auto absolute top-0 bottom-0 -translate-x-1/2 w-2.5 cursor-col-resize z-20 flex items-center justify-center group"
-          >
-            <div className="w-px h-full border-l border-dashed border-white/55 group-hover:border-white group-hover:w-0.5" />
-          </div>
+          {!isInGlued && (
+            <div
+              onMouseDown={(e) => startPhaseDividerDrag(e, 0, inPct)}
+              style={{ left: `${inPct}%` }}
+              title={`Drag to adjust In / Hold (${phaseIn.toFixed(2)}s | ${phaseHold.toFixed(2)}s)`}
+              className="pointer-events-auto absolute top-0 bottom-0 -translate-x-1/2 w-2.5 cursor-col-resize z-20 flex items-center justify-center group"
+            >
+              <div className="w-px h-full border-l border-dashed border-white/55 group-hover:border-white group-hover:w-0.5" />
+            </div>
+          )}
           {/* Divider 1: Hold | Out */}
-          <div
-            onMouseDown={(e) => startPhaseDividerDrag(e, 1, inPct + holdPct)}
-            style={{ left: `${inPct + holdPct}%` }}
-            title={`Drag to adjust Hold / Out (${phaseHold.toFixed(2)}s | ${phaseOut.toFixed(2)}s)`}
-            className="pointer-events-auto absolute top-0 bottom-0 -translate-x-1/2 w-2.5 cursor-col-resize z-20 flex items-center justify-center group"
-          >
-            <div className="w-px h-full border-l border-dashed border-white/55 group-hover:border-white group-hover:w-0.5" />
-          </div>
+          {!isOutGlued && (
+            <div
+              onMouseDown={(e) => startPhaseDividerDrag(e, 1, inPct + holdPct)}
+              style={{ left: `${inPct + holdPct}%` }}
+              title={`Drag to adjust Hold / Out (${phaseHold.toFixed(2)}s | ${phaseOut.toFixed(2)}s)`}
+              className="pointer-events-auto absolute top-0 bottom-0 -translate-x-1/2 w-2.5 cursor-col-resize z-20 flex items-center justify-center group"
+            >
+              <div className="w-px h-full border-l border-dashed border-white/55 group-hover:border-white group-hover:w-0.5" />
+            </div>
+          )}
         </div>
       )}
 

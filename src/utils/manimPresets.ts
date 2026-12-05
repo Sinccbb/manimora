@@ -768,8 +768,12 @@ class ManiMoraScene(Scene):
             sectors.add(sec)
             start += ang
 
-        self.play(Write(title), run_time=${tIn})
-        self.play(LaggedStart(*[Create(s) for s in sectors], lag_ratio=0.15), run_time=${cIn})
+${
+  inDur <= 0.05
+    ? '        self.add(title, sectors)'
+    : `        self.play(Write(title), run_time=${tIn})
+        self.play(LaggedStart(*[Create(s) for s in sectors], lag_ratio=0.15), run_time=${cIn})`
+}
 ${holdDur > 0.05 ? `        self.wait(${holdDur.toFixed(2)})` : ''}${outAnimCode(outDur)}
 `;
     }
@@ -791,8 +795,12 @@ class ManiMoraScene(Scene):
             bar_colors=["${color}", TEAL, BLUE, PURPLE],
         ).scale(SKALA_UNIVERSAL * 0.85).shift(DOWN * 0.3)
 
-        self.play(Write(title), run_time=${tIn})
-        self.play(Create(chart), run_time=${cIn})
+${
+  inDur <= 0.05
+    ? '        self.add(title, chart)'
+    : `        self.play(Write(title), run_time=${tIn})
+        self.play(Create(chart), run_time=${cIn})`
+}
 ${holdDur > 0.05 ? `        self.wait(${holdDur.toFixed(2)})` : ''}${outAnimCode(outDur)}
 `;
   }
