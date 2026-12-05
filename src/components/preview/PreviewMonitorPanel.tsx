@@ -654,16 +654,28 @@ export const PreviewMonitorPanel: React.FC = () => {
               />
               <span>s</span>
             </label>
-          ) : (
-            <button
-              onClick={() => updateAllScenes()}
-              title="Render all pending Manim scenes"
-              className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[11px] font-medium flex items-center gap-1"
-            >
-              <RefreshCw className="w-3 h-3" />
-              Update All Scene
-            </button>
-          )}
+          ) : (() => {
+            const isAnyRendering =
+              Object.values(project.clips).some(
+                (c) => c.kind === 'manim' && c.manim?.renderStatus === 'rendering'
+              ) ||
+              Object.values(project.transitions ?? {}).some(
+                (tr) => tr.morphStatus === 'rendering'
+              );
+            return (
+              <button
+                onClick={() => updateAllScenes()}
+                disabled={isAnyRendering}
+                title="Render all pending Manim scenes"
+                className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[11px] font-medium flex items-center gap-1 disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`w-3 h-3 ${isAnyRendering ? 'animate-spin' : ''}`}
+                />
+                {isAnyRendering ? 'Rendering...' : 'Update All Scene'}
+              </button>
+            );
+          })()}
 
           {/* Draft | Full */}
           <div className="flex items-center gap-0.5 bg-zinc-900 p-0.5 rounded border border-zinc-800">

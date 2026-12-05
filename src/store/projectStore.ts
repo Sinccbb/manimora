@@ -947,10 +947,32 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
 
   setAspectRatio: (width, height) =>
     set((s) =>
-      withHistory(s, (proj) => ({
-        ...proj,
-        settings: { ...proj.settings, width, height },
-      }))
+      withHistory(s, (proj) => {
+        if (proj.settings.width === width && proj.settings.height === height) {
+          return proj;
+        }
+        const nextClips = { ...proj.clips };
+        for (const [cid, c] of Object.entries(nextClips)) {
+          if (c.kind === 'manim' && c.manim) {
+            nextClips[cid] = {
+              ...c,
+              manim: { ...c.manim, renderStatus: 'idle' },
+            };
+          }
+        }
+        const nextTransitions = { ...(proj.transitions ?? {}) };
+        for (const [tid, tr] of Object.entries(nextTransitions)) {
+          if (tr.kind.startsWith('manim_')) {
+            nextTransitions[tid] = { ...tr, morphStatus: 'idle' };
+          }
+        }
+        return {
+          ...proj,
+          settings: { ...proj.settings, width, height },
+          clips: nextClips,
+          transitions: nextTransitions,
+        };
+      })
     ),
 
   updateManimConfig: (clipId, patch, recordHistory = false) =>
@@ -960,13 +982,22 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         (proj) => {
           const clip = proj.clips[clipId];
           if (!clip || !clip.manim) return proj;
+          const codeChanged =
+            patch.code !== undefined && patch.code !== clip.manim.code;
+          const nextManim: ManimClipConfig = {
+            ...clip.manim,
+            ...patch,
+            ...(codeChanged && patch.renderStatus === undefined
+              ? { renderStatus: 'idle' as const }
+              : {}),
+          };
           return {
             ...proj,
             clips: {
               ...proj.clips,
               [clipId]: {
                 ...clip,
-                manim: { ...clip.manim, ...patch },
+                manim: nextManim,
               },
             },
           };
@@ -1022,6 +1053,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
                   ...clip.manim,
                   params: nextParams,
                   code: nextCode,
+                  renderStatus: nextCode !== clip.manim.code ? 'idle' : clip.manim.renderStatus,
                 },
               },
             },
@@ -1087,6 +1119,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
                   ...clip.manim,
                   params: nextParams,
                   code: nextCode,
+                  renderStatus: nextCode !== clip.manim.code ? 'idle' : clip.manim.renderStatus,
                 },
               },
             },

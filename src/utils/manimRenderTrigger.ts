@@ -178,36 +178,59 @@ export async function renderAllDirtyManimClips(): Promise<void> {
   batchRunning = true;
   try {
     const state = useProjectStore.getState();
-    const dirtyIds = Object.values(state.project.clips)
+    const quality: ManimQuality = state.playbackQuality === 'full' ? 'high' : 'draft';
+    const allManimClips = Object.values(state.project.clips)
+      .filter((c) => c.kind === 'manim' && c.manim)
+      .sort((a, b) => a.startTime - b.startTime);
+
+    let targetClipIds = allManimClips
       .filter(
         (c) =>
-          c.kind === 'manim' &&
-          c.manim &&
-          (!c.manim.outputPath ||
-            c.manim.renderStatus === 'idle' ||
-            c.manim.renderStatus === 'error')
+          !c.manim!.outputPath ||
+          c.manim!.renderStatus === 'idle' ||
+          c.manim!.renderStatus === 'error'
       )
-      .sort((a, b) => a.startTime - b.startTime)
       .map((c) => c.id);
 
-    for (const id of dirtyIds) {
-      await triggerManimRenderNow(id, 'draft');
+    const allMorphTransitions = Object.values(state.project.transitions ?? {})
+      .filter((tr) => tr.kind.startsWith('manim_'))
+      .sort((a, b) => a.startTime - b.startTime);
+
+    let targetTransIds = allMorphTransitions
+      .filter(
+        (tr) =>
+          !tr.renderedMorphPath ||
+          tr.morphStatus === 'idle' ||
+          tr.morphStatus === 'error'
+      )
+      .map((tr) => tr.id);
+
+    // If user clicked Update All Scene manually and nothing is flagged dirty
+    // (e.g., after switching Draft <-> Full), re-run all scenes at current quality (cache hits are instant).
+    if (targetClipIds.length === 0 && targetTransIds.length === 0) {
+      targetClipIds = allManimClips.map((c) => c.id);
+      targetTransIds = allMorphTransitions.map((tr) => tr.id);
+    }
+
+    for (const id of targetClipIds) {
+      await triggerManimRenderNow(id, quality);
     }
 
     const latest = useProjectStore.getState();
-    const dirtyTransIds = Object.values(latest.project.transitions ?? {})
+    const refreshedTransIds = Object.values(latest.project.transitions ?? {})
       .filter(
         (tr) =>
           tr.kind.startsWith('manim_') &&
-          (!tr.renderedMorphPath ||
+          (targetTransIds.includes(tr.id) ||
+            !tr.renderedMorphPath ||
             tr.morphStatus === 'idle' ||
             tr.morphStatus === 'error')
       )
       .sort((a, b) => a.startTime - b.startTime)
       .map((tr) => tr.id);
 
-    for (const tid of dirtyTransIds) {
-      await triggerTransitionMorphRender(tid, 'draft');
+    for (const tid of refreshedTransIds) {
+      await triggerTransitionMorphRender(tid, quality);
     }
   } finally {
     batchRunning = false;
