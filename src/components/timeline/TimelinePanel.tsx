@@ -34,6 +34,7 @@ export const TimelinePanel: React.FC = () => {
   const playheadTime = useProjectStore((s) => s.playheadTime);
   const zoom = useProjectStore((s) => s.zoom);
   const snapEnabled = useProjectStore((s) => s.snapEnabled);
+  const snapGuideTime = useProjectStore((s) => s.snapGuideTime);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
   const selectedTransitionId = useProjectStore((s) => s.selectedTransitionId);
 
@@ -269,6 +270,14 @@ export const TimelinePanel: React.FC = () => {
               className="absolute top-7 bottom-0 w-px border-l border-dashed border-amber-400/35 pointer-events-none z-25"
             />
           ))}
+
+          {/* Filmora-style Magnetic Snap Guide Line across all tracks */}
+          {snapGuideTime !== null && (
+            <div
+              style={{ left: `${176 + snapGuideTime * zoom}px` }}
+              className="absolute top-0 bottom-0 w-px bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.9)] pointer-events-none z-40"
+            />
+          )}
 
           {/* Playhead Line */}
           <div

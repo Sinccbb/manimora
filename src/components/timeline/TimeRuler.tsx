@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { Flag, X } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
-import { formatDurationShort } from '../../utils/time';
+import { formatDurationShort, snapTime } from '../../utils/time';
 
 interface TimeRulerProps {
   duration: number;
@@ -48,17 +48,29 @@ export const TimeRuler: React.FC<TimeRulerProps> = ({
     }
   }
 
-  const updateFromClientX = (clientX: number) => {
+  const updateFromClientX = (clientX: number, altKey = false) => {
     const el = rulerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const x = Math.max(0, clientX - rect.left);
-    onScrub(x / zoom);
+    let targetTime = x / zoom;
+    const st = useProjectStore.getState();
+    if (st.snapEnabled && !altKey) {
+      const targets: number[] = [
+        0,
+        ...(st.project.markers ?? []).map((m) => m.time),
+      ];
+      for (const c of Object.values(st.project.clips)) {
+        targets.push(c.startTime, c.startTime + c.duration);
+      }
+      targetTime = snapTime(targetTime, targets, 10 / zoom);
+    }
+    onScrub(targetTime);
   };
 
   const handleMouseDown = (e: React.MouseEvent) => {
-    updateFromClientX(e.clientX);
-    const onMove = (ev: MouseEvent) => updateFromClientX(ev.clientX);
+    updateFromClientX(e.clientX, e.altKey);
+    const onMove = (ev: MouseEvent) => updateFromClientX(ev.clientX, ev.altKey);
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);

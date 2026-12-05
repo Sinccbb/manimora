@@ -50,6 +50,7 @@ interface ProjectStoreState {
   selectedClipId: string | null;
   selectedTransitionId: string | null;
   selectedTrackId: string | null;
+  snapGuideTime: number | null;
   capabilities: EnvironmentCapabilities | null;
 
   setCapabilities: (caps: EnvironmentCapabilities) => void;
@@ -57,6 +58,7 @@ interface ProjectStoreState {
   setIsPlaying: (playing: boolean) => void;
   setZoom: (zoom: number) => void;
   setSnapEnabled: (enabled: boolean) => void;
+  setSnapGuideTime: (time: number | null) => void;
   setPlaybackQuality: (quality: 'draft' | 'full') => void;
   setLayoutMode: (mode: WorkspaceLayoutMode) => void;
   setRenderMode: (mode: 'auto' | 'manual') => void;
@@ -603,6 +605,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   selectedClipId: null,
   selectedTransitionId: null,
   selectedTrackId: null,
+  snapGuideTime: null,
   clipboardClip: null,
   capabilities: null,
 
@@ -614,6 +617,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   setIsPlaying: (isPlaying) => set({ isPlaying }),
   setZoom: (zoom) => set({ zoom: clamp(zoom, 5, 200) }),
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
+  setSnapGuideTime: (snapGuideTime) => set({ snapGuideTime }),
   setPlaybackQuality: (playbackQuality) => set({ playbackQuality }),
   setLayoutMode: (layoutMode) => set({ layoutMode }),
   setRenderMode: (renderMode) => set({ renderMode }),

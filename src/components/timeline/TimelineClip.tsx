@@ -41,12 +41,52 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
   const deleteKeyframe = useProjectStore((s) => s.deleteKeyframe);
   const rippleResizeManimPhase = useProjectStore((s) => s.rippleResizeManimPhase);
   const rippleResizeEquationStep = useProjectStore((s) => s.rippleResizeEquationStep);
+  const setSnapGuideTime = useProjectStore((s) => s.setSnapGuideTime);
 
   const [dragHint, setDragHint] = React.useState<{ xPct: number; label: string } | null>(null);
 
   const isSelected = selectedClipId === clip.id;
   const left = clip.startTime * zoom;
   const width = Math.max(12, clip.duration * zoom);
+
+  const getGluedPeerIds = (
+    state: ReturnType<typeof useProjectStore.getState>,
+    seedId: string
+  ): Set<string> => {
+    const peers = new Set<string>([seedId]);
+    for (;;) {
+      let added = false;
+      for (const tr of Object.values(state.project.transitions ?? {})) {
+        if (tr.placement === 'between' && tr.leftClipId && tr.rightClipId) {
+          if (peers.has(tr.leftClipId) && !peers.has(tr.rightClipId)) {
+            peers.add(tr.rightClipId);
+            added = true;
+          } else if (peers.has(tr.rightClipId) && !peers.has(tr.leftClipId)) {
+            peers.add(tr.leftClipId);
+            added = true;
+          }
+        }
+      }
+      if (!added) break;
+    }
+    return peers;
+  };
+
+  const collectSnapTargets = (
+    state: ReturnType<typeof useProjectStore.getState>,
+    excludeIds: Set<string>
+  ): number[] => {
+    const targets: number[] = [
+      0,
+      state.playheadTime,
+      ...(state.project.markers ?? []).map((m) => m.time),
+    ];
+    for (const other of Object.values(state.project.clips)) {
+      if (excludeIds.has(other.id)) continue;
+      targets.push(other.startTime, other.startTime + other.duration);
+    }
+    return targets;
+  };
 
   const startDragMove = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -55,6 +95,19 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
 
     const startX = e.clientX;
     const initialStart = clip.startTime;
+    const initState = useProjectStore.getState();
+    const gluedPeers = getGluedPeerIds(initState, clip.id);
+    let chainMinStart = initialStart;
+    let chainMaxEnd = initialStart + clip.duration;
+    for (const pid of gluedPeers) {
+      const pc = initState.project.clips[pid];
+      if (!pc) continue;
+      chainMinStart = Math.min(chainMinStart, pc.startTime);
+      chainMaxEnd = Math.max(chainMaxEnd, pc.startTime + pc.duration);
+    }
+    const leftOffset = initialStart - chainMinStart;
+    const rightOffset = chainMaxEnd - initialStart;
+
     let pushed = false;
 
     const onMove = (ev: MouseEvent) => {
@@ -67,49 +120,35 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
 
       const state = useProjectStore.getState();
       let candidateStart = Math.max(0, initialStart + dx / zoom);
+      let activeSnapTime: number | null = null;
 
-      if (state.snapEnabled) {
-        const gluedPeers = new Set<string>([clip.id]);
-        for (;;) {
-          let added = false;
-          for (const tr of Object.values(state.project.transitions ?? {})) {
-            if (tr.placement === 'between' && tr.leftClipId && tr.rightClipId) {
-              if (gluedPeers.has(tr.leftClipId) && !gluedPeers.has(tr.rightClipId)) {
-                gluedPeers.add(tr.rightClipId);
-                added = true;
-              } else if (gluedPeers.has(tr.rightClipId) && !gluedPeers.has(tr.leftClipId)) {
-                gluedPeers.add(tr.leftClipId);
-                added = true;
-              }
-            }
-          }
-          if (!added) break;
-        }
+      if (state.snapEnabled && !ev.altKey) {
+        const targets = collectSnapTargets(state, gluedPeers);
+        const threshold = 12 / zoom;
+        const candChainStart = candidateStart - leftOffset;
+        const candChainEnd = candidateStart + rightOffset;
 
-        const targets: number[] = [
-          0,
-          state.playheadTime,
-          ...(state.project.markers ?? []).map((m) => m.time),
-        ];
-        for (const other of Object.values(state.project.clips)) {
-          if (gluedPeers.has(other.id)) continue;
-          targets.push(other.startTime, other.startTime + other.duration);
-        }
-        const threshold = 10 / zoom;
         const snappedStart = snapTime(candidateStart, targets, threshold);
+        const snappedEnd = snapTime(candidateStart + clip.duration, targets, threshold);
+        const snappedChainStart = snapTime(candChainStart, targets, threshold);
+        const snappedChainEnd = snapTime(candChainEnd, targets, threshold);
+
         if (snappedStart !== candidateStart) {
           candidateStart = snappedStart;
-        } else {
-          const snappedEnd = snapTime(
-            candidateStart + clip.duration,
-            targets,
-            threshold
-          );
-          if (snappedEnd !== candidateStart + clip.duration) {
-            candidateStart = Math.max(0, snappedEnd - clip.duration);
-          }
+          activeSnapTime = snappedStart;
+        } else if (snappedEnd !== candidateStart + clip.duration) {
+          candidateStart = Math.max(0, snappedEnd - clip.duration);
+          activeSnapTime = snappedEnd;
+        } else if (snappedChainStart !== candChainStart) {
+          candidateStart = Math.max(0, snappedChainStart + leftOffset);
+          activeSnapTime = snappedChainStart;
+        } else if (snappedChainEnd !== candChainEnd) {
+          candidateStart = Math.max(0, snappedChainEnd - rightOffset);
+          activeSnapTime = snappedChainEnd;
         }
       }
+
+      setSnapGuideTime(activeSnapTime);
 
       const elUnder = document.elementFromPoint(ev.clientX, ev.clientY);
       const trackEl = elUnder?.closest('[data-track-id]') as HTMLElement | null;
@@ -119,6 +158,7 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
     };
 
     const onUp = () => {
+      setSnapGuideTime(null);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -132,21 +172,62 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
     selectClip(clip.id);
     if (locked) return;
 
-    let lastX = e.clientX;
+    const startX = e.clientX;
+    const initStart = clip.startTime;
+    const initDuration = clip.duration;
     let pushed = false;
 
     const onMove = (ev: MouseEvent) => {
-      const dx = ev.clientX - lastX;
-      lastX = ev.clientX;
-      if (dx === 0) return;
-      if (!pushed) {
+      const dx = ev.clientX - startX;
+      if (!pushed && Math.abs(dx) > 2) {
         pushHistory();
         pushed = true;
       }
-      trimClip(clip.id, edge, dx / zoom, false);
+      if (!pushed) return;
+
+      const state = useProjectStore.getState();
+      const liveClip = state.project.clips[clip.id];
+      if (!liveClip) return;
+
+      const targets =
+        state.snapEnabled && !ev.altKey
+          ? collectSnapTargets(state, new Set([clip.id]))
+          : [];
+      const threshold = 12 / zoom;
+      let activeSnapTime: number | null = null;
+
+      if (edge === 'left') {
+        let targetStart = Math.max(0, initStart + dx / zoom);
+        if (targets.length > 0) {
+          const snapped = snapTime(targetStart, targets, threshold);
+          if (snapped !== targetStart) {
+            targetStart = snapped;
+            activeSnapTime = snapped;
+          }
+        }
+        setSnapGuideTime(activeSnapTime);
+        trimClip(clip.id, 'left', targetStart - liveClip.startTime, false);
+      } else {
+        let targetEnd = Math.max(0.2, initStart + initDuration + dx / zoom);
+        if (targets.length > 0) {
+          const snapped = snapTime(targetEnd, targets, threshold);
+          if (snapped !== targetEnd) {
+            targetEnd = snapped;
+            activeSnapTime = snapped;
+          }
+        }
+        setSnapGuideTime(activeSnapTime);
+        trimClip(
+          clip.id,
+          'right',
+          targetEnd - (liveClip.startTime + liveClip.duration),
+          false
+        );
+      }
     };
 
     const onUp = () => {
+      setSnapGuideTime(null);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
