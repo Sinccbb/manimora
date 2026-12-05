@@ -346,27 +346,34 @@ export function buildManimShapeExpr(
   const op = Math.min(1, Math.max(0, Number(p.fillOpacity ?? 0.25)));
   const sw = Math.min(20, Math.max(1, Number(p.strokeWidth ?? 6)));
   const r = Math.min(3.5, Math.max(0.4, Number(p.size ?? 1.6)));
+  const radius = Math.min(4.0, Math.max(0.3, Number(p.radius ?? r)));
+  const sideLen = Math.min(6.0, Math.max(0.4, Number(p.sideLength ?? r * 1.8)));
+  const rectW = Math.min(7.0, Math.max(0.5, Number(p.width ?? r * 2.4)));
+  const rectH = Math.min(7.0, Math.max(0.5, Number(p.height ?? r * 1.45)));
+  const outerR = Math.min(4.0, Math.max(0.4, Number(p.outerRadius ?? r)));
+  const innerR = Math.min(outerR * 0.9, Math.max(0.15, Number(p.innerRadius ?? r * 0.45)));
+  const arrowLen = Math.min(7.0, Math.max(0.5, Number(p.length ?? r * 2)));
 
   switch (kind) {
     case 'square':
-      return `Square(side_length=${(r * 1.8).toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)})`;
+      return `Square(side_length=${sideLen.toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)})`;
     case 'rectangle':
-      return `Rectangle(width=${(r * 2.4).toFixed(2)}, height=${(r * 1.45).toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)})`;
+      return `Rectangle(width=${rectW.toFixed(2)}, height=${rectH.toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)})`;
     case 'triangle':
-      return `Triangle(color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)}).scale(${(r * 1.15).toFixed(2)})`;
+      return `Triangle(color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)}).scale_to_fit_width(${sideLen.toFixed(2)})`;
     case 'diamond':
-      return `Square(side_length=${(r * 1.65).toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)}).rotate(45 * DEGREES)`;
+      return `Square(side_length=${sideLen.toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)}).rotate(45 * DEGREES)`;
     case 'pentagon':
-      return `RegularPolygon(n=5, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)}).scale(${(r * 1.1).toFixed(2)})`;
+      return `RegularPolygon(n=5, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)}).scale_to_fit_width(${sideLen.toFixed(2)})`;
     case 'hexagon':
-      return `RegularPolygon(n=6, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)}).scale(${(r * 1.1).toFixed(2)})`;
+      return `RegularPolygon(n=6, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)}).scale_to_fit_width(${sideLen.toFixed(2)})`;
     case 'star':
-      return `Star(n=5, outer_radius=${r.toFixed(2)}, inner_radius=${(r * 0.45).toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)})`;
+      return `Star(n=5, outer_radius=${outerR.toFixed(2)}, inner_radius=${innerR.toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)})`;
     case 'arrow':
-      return `Arrow(LEFT * ${r.toFixed(2)}, RIGHT * ${r.toFixed(2)}, color="${stroke}", stroke_width=${sw}, buff=0)`;
+      return `Arrow(LEFT * ${(arrowLen / 2).toFixed(2)}, RIGHT * ${(arrowLen / 2).toFixed(2)}, color="${stroke}", stroke_width=${sw}, buff=0)`;
     case 'circle':
     default:
-      return `Circle(radius=${r.toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)})`;
+      return `Circle(radius=${radius.toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)})`;
   }
 }
 

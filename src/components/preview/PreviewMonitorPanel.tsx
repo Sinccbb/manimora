@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Copy,
+  Crosshair,
   Loader2,
   Maximize2,
   Minimize2,
@@ -162,6 +164,8 @@ export const PreviewMonitorPanel: React.FC = () => {
   const selectClip = useProjectStore((s) => s.selectClip);
   const pushHistory = useProjectStore((s) => s.pushHistory);
   const updateClipTransform = useProjectStore((s) => s.updateClipTransform);
+  const centerClipOnCanvas = useProjectStore((s) => s.centerClipOnCanvas);
+  const duplicateClip = useProjectStore((s) => s.duplicateClip);
   const updateClipTextOverlay = useProjectStore((s) => s.updateClipTextOverlay);
   const updateManimConfig = useProjectStore((s) => s.updateManimConfig);
   const addManimClipFromPreset = useProjectStore((s) => s.addManimClipFromPreset);
@@ -173,6 +177,7 @@ export const PreviewMonitorPanel: React.FC = () => {
   const textElRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [activeGuides, setActiveGuides] = useState<SnapGuide[]>([]);
   const [editingTextClipId, setEditingTextClipId] = useState<string | null>(null);
+  const [editingManimClipId, setEditingManimClipId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showSafeZone, setShowSafeZone] = useState(false);
   const [quickEqStepIdx, setQuickEqStepIdx] = useState(0);
@@ -1032,14 +1037,50 @@ export const PreviewMonitorPanel: React.FC = () => {
                       );
                     })() : null}
 
-                    {/* Tight Content-Fitted Hitbox & Filmora Dashed Selection Box */}
-                    {editingTextClipId !== clip.id && (
+                    {/* Tight Content-Fitted Hitbox & Draft-Only Interactive Studio HUD */}
+                    {editingTextClipId !== clip.id && (() => {
+                      const isDraftHud = playbackQuality === 'draft';
+                      const pid = clip.kind === 'manim' ? clip.manim?.presetId : undefined;
+                      const mParams = clip.manim?.params ?? {};
+
+                      const patchHudPreset = (patch: Record<string, ManimParamValue>) => {
+                        if (!pid) return;
+                        const nextParams = { ...mParams, ...patch };
+                        const nextCode = generateCodeFromPreset(pid, nextParams);
+                        updateManimConfig(clip.id, { params: nextParams, code: nextCode }, false);
+                        scheduleManimAutoRender(clip.id, 350);
+                      };
+
+                      const colorKey =
+                        pid === 'shape_object'
+                          ? 'strokeColor'
+                          : pid === 'formula_callout'
+                            ? 'boxColor'
+                            : pid === 'function_plot'
+                              ? 'lineColor'
+                              : pid === 'geometry_scene'
+                                ? 'shapeColor'
+                                : pid === 'dynamic_variable' || pid === 'bar_chart'
+                                  ? 'accentColor'
+                                  : null;
+
+                      return (
                     <div
-                      onMouseDown={(e) => startCanvasDrag(e, clip)}
-                      onDoubleClick={(e) => {
-                        if (clip.kind === 'text') {
+                      onMouseDown={(e) => {
+                        if (!isDraftHud) {
                           e.stopPropagation();
+                          selectClip(clip.id);
+                          return;
+                        }
+                        startCanvasDrag(e, clip);
+                      }}
+                      onDoubleClick={(e) => {
+                        if (!isDraftHud) return;
+                        e.stopPropagation();
+                        if (clip.kind === 'text') {
                           setEditingTextClipId(clip.id);
+                        } else if (clip.kind === 'manim' && pid && pid !== 'ai_magic' && pid !== 'blank_scene') {
+                          setEditingManimClipId(clip.id);
                         }
                       }}
                       style={{
@@ -1048,14 +1089,420 @@ export const PreviewMonitorPanel: React.FC = () => {
                         width: `${bounds.width * 100}%`,
                         height: `${bounds.height * 100}%`,
                       }}
-                      className={`absolute pointer-events-auto cursor-move ${
-                        isSelected
+                      className={`absolute pointer-events-auto ${
+                        isDraftHud ? 'cursor-move' : 'cursor-default'
+                      } ${
+                        isSelected && isDraftHud
                           ? 'border border-dashed border-cyan-400 shadow-[0_0_0_1px_rgba(0,0,0,0.5)]'
                           : ''
                       }`}
                     >
-                      {isSelected && (
+                      {/* Double-Click Inline Manim Editor in Draft Mode */}
+                      {isDraftHud && editingManimClipId === clip.id && clip.kind === 'manim' && pid && (() => {
+                        let inlineVal = '';
+                        const commitInlineVal = (val: string) => {
+                          if (pid === 'formula_callout') patchHudPreset({ formula: val });
+                          else if (pid === 'dynamic_variable') patchHudPreset({ headerLatex: val });
+                          else if (pid === 'shape_object') patchHudPreset({ label: val });
+                          else if (pid === 'geometry_scene') patchHudPreset({ bottomFormula: val });
+                          else if (pid === 'function_plot') patchHudPreset({ expression: val });
+                          else if (pid === 'equation_morph') {
+                            const steps = Array.isArray(mParams.steps) ? [...(mParams.steps as EquationStep[])] : [];
+                            if (steps.length > 0) {
+                              const si = Math.min(quickEqStepIdx, steps.length - 1);
+                              steps[si] = { ...steps[si], latex: val };
+                              patchHudPreset({ steps });
+                            }
+                          }
+                        };
+                        if (pid === 'formula_callout') inlineVal = String(mParams.formula ?? '');
+                        else if (pid === 'dynamic_variable') inlineVal = String(mParams.headerLatex ?? '');
+                        else if (pid === 'shape_object') inlineVal = String(mParams.label ?? '');
+                        else if (pid === 'geometry_scene') inlineVal = String(mParams.bottomFormula ?? '');
+                        else if (pid === 'function_plot') inlineVal = String(mParams.expression ?? '');
+                        else if (pid === 'equation_morph') {
+                          const steps = Array.isArray(mParams.steps) ? (mParams.steps as EquationStep[]) : [];
+                          const si = Math.min(quickEqStepIdx, Math.max(0, steps.length - 1));
+                          inlineVal = String(steps[si]?.latex ?? '');
+                        }
+                        return (
+                          <div
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute inset-0 flex items-center justify-center z-40 p-2"
+                          >
+                            <input
+                              autoFocus
+                              type="text"
+                              value={inlineVal}
+                              onChange={(e) => commitInlineVal(e.target.value)}
+                              onBlur={() => setEditingManimClipId(null)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === 'Escape') {
+                                  e.preventDefault();
+                                  setEditingManimClipId(null);
+                                }
+                              }}
+                              className="w-full max-w-[260px] bg-zinc-950/95 border-2 border-teal-400 rounded-lg px-2.5 py-1 text-xs font-mono text-white text-center shadow-xl outline-none"
+                            />
+                          </div>
+                        );
+                      })()}
+
+                      {isSelected && isDraftHud && (
                         <>
+                          {/* Mini Floating Action Toolbar (Draft Only) */}
+                          <div
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute -top-12 left-1/2 -translate-x-1/2 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-zinc-950/95 border border-zinc-700 shadow-lg text-[10px] text-zinc-200 whitespace-nowrap z-40"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => centerClipOnCanvas(clip.id)}
+                              title="Center on Canvas"
+                              className="p-1 rounded-full hover:bg-zinc-800 text-zinc-300 hover:text-cyan-300"
+                            >
+                              <Crosshair className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => duplicateClip(clip.id)}
+                              title="Duplicate Clip"
+                              className="p-1 rounded-full hover:bg-zinc-800 text-zinc-300 hover:text-cyan-300"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                            <span
+                              title="Opacity"
+                              className="px-1 text-[9px] font-mono text-zinc-400"
+                            >
+                              {Math.round(clip.transform.opacity * 100)}%
+                            </span>
+                            {colorKey && (
+                              <input
+                                type="color"
+                                value={String(mParams[colorKey] || '#2dd4bf')}
+                                onChange={(e) => {
+                                  if (pid === 'shape_object') {
+                                    patchHudPreset({
+                                      strokeColor: e.target.value,
+                                      fillColor: e.target.value,
+                                    });
+                                  } else {
+                                    patchHudPreset({ [colorKey]: e.target.value });
+                                  }
+                                }}
+                                title="Quick Color"
+                                className="w-4 h-4 rounded-full bg-transparent border border-zinc-600 cursor-pointer"
+                              />
+                            )}
+                            {clip.kind === 'manim' && (
+                              <button
+                                type="button"
+                                onClick={() => triggerManimRenderNow(clip.id, 'draft')}
+                                title="Re-render Manim Now"
+                                className="p-1 rounded-full hover:bg-zinc-800 text-teal-300"
+                              >
+                                <RefreshCw className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Shape Dimension HUD Pills right next to the sides/radius (Draft Only) */}
+                          {pid === 'shape_object' && (() => {
+                            const sk = String(mParams.shapeKind || 'circle');
+                            const rFallback = Number(mParams.size ?? 1.6);
+                            const pillCls =
+                              'pointer-events-auto flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-teal-400/70 text-[10px] font-mono text-teal-200 shadow-md whitespace-nowrap z-30';
+                            const inputCls =
+                              'w-9 bg-transparent text-white text-right outline-none font-mono';
+
+                            if (sk === 'circle') {
+                              const rad = Number(mParams.radius ?? rFallback);
+                              return (
+                                <>
+                                  <div className="absolute top-1/2 left-1/2 w-1/2 h-px border-t border-dashed border-teal-300/75 pointer-events-none" />
+                                  <label
+                                    onMouseDown={(e) => e.stopPropagation()}
+                                    style={{ left: '72%', top: '50%' }}
+                                    className={`absolute -translate-y-6 -translate-x-1/2 ${pillCls}`}
+                                    title="Circle Radius (r)"
+                                  >
+                                    <span className="text-teal-400">r=</span>
+                                    <input
+                                      type="number"
+                                      min={0.3}
+                                      max={4}
+                                      step={0.1}
+                                      value={Number(rad.toFixed(2))}
+                                      onChange={(e) =>
+                                        patchHudPreset({
+                                          radius: Math.max(0.3, Number(e.target.value) || 0.3),
+                                        })
+                                      }
+                                      className={inputCls}
+                                    />
+                                  </label>
+                                </>
+                              );
+                            }
+
+                            if (sk === 'rectangle') {
+                              const wVal = Number(mParams.width ?? rFallback * 2.4);
+                              const hVal = Number(mParams.height ?? rFallback * 1.45);
+                              return (
+                                <>
+                                  <label
+                                    onMouseDown={(e) => e.stopPropagation()}
+                                    className={`absolute -bottom-7 left-1/2 -translate-x-1/2 ${pillCls}`}
+                                    title="Rectangle Width (w)"
+                                  >
+                                    <span className="text-teal-400">w=</span>
+                                    <input
+                                      type="number"
+                                      min={0.5}
+                                      max={7}
+                                      step={0.1}
+                                      value={Number(wVal.toFixed(2))}
+                                      onChange={(e) =>
+                                        patchHudPreset({
+                                          width: Math.max(0.5, Number(e.target.value) || 0.5),
+                                        })
+                                      }
+                                      className={inputCls}
+                                    />
+                                  </label>
+                                  <label
+                                    onMouseDown={(e) => e.stopPropagation()}
+                                    className={`absolute top-1/2 -right-14 -translate-y-1/2 ${pillCls}`}
+                                    title="Rectangle Height (h)"
+                                  >
+                                    <span className="text-teal-400">h=</span>
+                                    <input
+                                      type="number"
+                                      min={0.5}
+                                      max={7}
+                                      step={0.1}
+                                      value={Number(hVal.toFixed(2))}
+                                      onChange={(e) =>
+                                        patchHudPreset({
+                                          height: Math.max(0.5, Number(e.target.value) || 0.5),
+                                        })
+                                      }
+                                      className={inputCls}
+                                    />
+                                  </label>
+                                </>
+                              );
+                            }
+
+                            if (sk === 'star') {
+                              const outR = Number(mParams.outerRadius ?? rFallback);
+                              const inR = Number(mParams.innerRadius ?? rFallback * 0.45);
+                              return (
+                                <div
+                                  onMouseDown={(e) => e.stopPropagation()}
+                                  className="absolute -bottom-7 left-1/2 -translate-x-1/2 flex items-center gap-1 z-30"
+                                >
+                                  <label className={pillCls} title="Star Outer Radius (R)">
+                                    <span className="text-teal-400">R=</span>
+                                    <input
+                                      type="number"
+                                      min={0.4}
+                                      max={4}
+                                      step={0.1}
+                                      value={Number(outR.toFixed(2))}
+                                      onChange={(e) =>
+                                        patchHudPreset({
+                                          outerRadius: Math.max(0.4, Number(e.target.value) || 0.4),
+                                        })
+                                      }
+                                      className={inputCls}
+                                    />
+                                  </label>
+                                  <label className={pillCls} title="Star Inner Radius (r)">
+                                    <span className="text-teal-400">r=</span>
+                                    <input
+                                      type="number"
+                                      min={0.15}
+                                      max={3.5}
+                                      step={0.05}
+                                      value={Number(inR.toFixed(2))}
+                                      onChange={(e) =>
+                                        patchHudPreset({
+                                          innerRadius: Math.max(0.15, Number(e.target.value) || 0.15),
+                                        })
+                                      }
+                                      className={inputCls}
+                                    />
+                                  </label>
+                                </div>
+                              );
+                            }
+
+                            if (sk === 'arrow') {
+                              const lenVal = Number(mParams.length ?? rFallback * 2);
+                              return (
+                                <label
+                                  onMouseDown={(e) => e.stopPropagation()}
+                                  className={`absolute -bottom-7 left-1/2 -translate-x-1/2 ${pillCls}`}
+                                  title="Arrow Length (L)"
+                                >
+                                  <span className="text-teal-400">L=</span>
+                                  <input
+                                    type="number"
+                                    min={0.5}
+                                    max={7}
+                                    step={0.1}
+                                    value={Number(lenVal.toFixed(2))}
+                                    onChange={(e) =>
+                                      patchHudPreset({
+                                        length: Math.max(0.5, Number(e.target.value) || 0.5),
+                                      })
+                                    }
+                                    className={inputCls}
+                                  />
+                                </label>
+                              );
+                            }
+
+                            const sideVal = Number(mParams.sideLength ?? rFallback * 1.8);
+                            return (
+                              <label
+                                onMouseDown={(e) => e.stopPropagation()}
+                                className={`absolute -bottom-7 left-1/2 -translate-x-1/2 ${pillCls}`}
+                                title="Side Length (s)"
+                              >
+                                <span className="text-teal-400">s=</span>
+                                <input
+                                  type="number"
+                                  min={0.4}
+                                  max={6}
+                                  step={0.1}
+                                  value={Number(sideVal.toFixed(2))}
+                                  onChange={(e) =>
+                                    patchHudPreset({
+                                      sideLength: Math.max(0.4, Number(e.target.value) || 0.4),
+                                    })
+                                  }
+                                  className={inputCls}
+                                />
+                              </label>
+                            );
+                          })()}
+
+                          {/* Geometry Side Labels HUD (Draft Only) */}
+                          {pid === 'geometry_scene' && (
+                            <div
+                              onMouseDown={(e) => e.stopPropagation()}
+                              className="absolute -bottom-7 left-1/2 -translate-x-1/2 flex items-center gap-1 z-30"
+                            >
+                              {(['labelA', 'labelB', 'labelC'] as const).map((k, idx) => (
+                                <label
+                                  key={k}
+                                  className="pointer-events-auto flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-teal-400/70 text-[10px] font-mono text-teal-200 shadow-md"
+                                >
+                                  <span className="text-teal-400">{['a', 'b', 'c'][idx]}=</span>
+                                  <input
+                                    type="text"
+                                    value={String(mParams[k] ?? '')}
+                                    onChange={(e) => patchHudPreset({ [k]: e.target.value })}
+                                    className="w-7 bg-transparent text-white outline-none text-center"
+                                  />
+                                </label>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Function Plotter Axes / Integral Bounds HUD (Draft Only) */}
+                          {pid === 'function_plot' && (
+                            <div
+                              onMouseDown={(e) => e.stopPropagation()}
+                              className="absolute -bottom-7 left-1/2 -translate-x-1/2 flex items-center gap-1 z-30 whitespace-nowrap"
+                            >
+                              <label className="pointer-events-auto flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-sky-400/70 text-[10px] font-mono text-sky-200 shadow-md">
+                                <span>x:</span>
+                                <input
+                                  type="number"
+                                  step={1}
+                                  value={Number(mParams.xMin ?? -3)}
+                                  onChange={(e) => patchHudPreset({ xMin: Number(e.target.value) || 0 })}
+                                  className="w-7 bg-transparent text-white text-right outline-none"
+                                />
+                                <span>..</span>
+                                <input
+                                  type="number"
+                                  step={1}
+                                  value={Number(mParams.xMax ?? 3)}
+                                  onChange={(e) => patchHudPreset({ xMax: Number(e.target.value) || 1 })}
+                                  className="w-7 bg-transparent text-white text-right outline-none"
+                                />
+                              </label>
+                              {String(mParams.areaMode || 'none') !== 'none' && (
+                                <label className="pointer-events-auto flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-amber-400/70 text-[10px] font-mono text-amber-200 shadow-md">
+                                  <span>∫</span>
+                                  <input
+                                    type="number"
+                                    step={0.5}
+                                    value={Number(mParams.areaMin ?? 0)}
+                                    onChange={(e) => patchHudPreset({ areaMin: Number(e.target.value) || 0 })}
+                                    className="w-7 bg-transparent text-white text-right outline-none"
+                                  />
+                                  <span>..</span>
+                                  <input
+                                    type="number"
+                                    step={0.5}
+                                    value={Number(mParams.areaMax ?? 2)}
+                                    onChange={(e) => patchHudPreset({ areaMax: Number(e.target.value) || 0 })}
+                                    className="w-7 bg-transparent text-white text-right outline-none"
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Dynamic Variable Quick HUD (Draft Only) */}
+                          {pid === 'dynamic_variable' && (
+                            <div
+                              onMouseDown={(e) => e.stopPropagation()}
+                              className="absolute -bottom-7 left-1/2 -translate-x-1/2 flex items-center gap-1 z-30 whitespace-nowrap"
+                            >
+                              {String(mParams.displayMode || 'formula_values') === 'inline_number' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    patchHudPreset({
+                                      resultLayout:
+                                        String(mParams.resultLayout || 'right') === 'down'
+                                          ? 'right'
+                                          : 'down',
+                                    })
+                                  }
+                                  className="pointer-events-auto px-1.5 py-0.5 rounded bg-zinc-950/90 border border-teal-400/70 text-[10px] text-teal-200 shadow-md"
+                                >
+                                  {String(mParams.resultLayout || 'right') === 'down' ? 'Below ↓' : 'Side →'}
+                                </button>
+                              )}
+                              <label className="pointer-events-auto flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-zinc-950/90 border border-teal-400/70 text-[10px] font-mono text-teal-200 shadow-md">
+                                <span>dec=</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={6}
+                                  step={1}
+                                  value={Number(mParams.depDecimals ?? 4)}
+                                  onChange={(e) =>
+                                    patchHudPreset({
+                                      depDecimals: Math.min(6, Math.max(0, Number(e.target.value) || 0)),
+                                    })
+                                  }
+                                  className="w-6 bg-transparent text-white text-right outline-none"
+                                />
+                              </label>
+                            </div>
+                          )}
+
                           {/* Top Rotation Handle */}
                           <div
                             onMouseDown={(e) => startCanvasRotate(e, clip)}
@@ -1102,7 +1549,8 @@ export const PreviewMonitorPanel: React.FC = () => {
                         </>
                       )}
                     </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 );
               })

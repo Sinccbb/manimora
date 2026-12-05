@@ -840,6 +840,19 @@ export const InspectorPanel: React.FC = () => {
                   ) {
                     return null;
                   }
+                  if (clip.manim?.presetId === 'shape_object') {
+                    const sk = String(clip.manim.params?.shapeKind || 'circle');
+                    if (field.key === 'radius' && sk !== 'circle') return null;
+                    if ((field.key === 'width' || field.key === 'height') && sk !== 'rectangle') return null;
+                    if ((field.key === 'outerRadius' || field.key === 'innerRadius') && sk !== 'star') return null;
+                    if (field.key === 'length' && sk !== 'arrow') return null;
+                    if (
+                      field.key === 'sideLength' &&
+                      !['square', 'triangle', 'diamond', 'pentagon', 'hexagon'].includes(sk)
+                    ) {
+                      return null;
+                    }
+                  }
                   if (
                     clip.manim?.presetId === 'formula_callout' &&
                     field.key === 'boxColor' &&
