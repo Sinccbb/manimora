@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Lock, Unlock, Volume2, VolumeX } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
-import type { TimelineClip as TimelineClipType, TimelineTrack } from '../../types/project';
+import type {
+  ManimParamValue,
+  TimelineClip as TimelineClipType,
+  TimelineTrack,
+} from '../../types/project';
+import { triggerManimRenderNow } from '../../utils/manimRenderTrigger';
+import { snapTime } from '../../utils/time';
 import type { TransitionPreset } from '../../utils/transitions';
 import { TimelineClip } from './TimelineClip';
 import { TransitionPill } from './TransitionPill';
@@ -32,6 +38,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   const fps = useProjectStore((s) => s.project.settings.fps);
   const toggleTrackFlag = useProjectStore((s) => s.toggleTrackFlag);
   const addTransition = useProjectStore((s) => s.addTransition);
+  const addManimClipFromPreset = useProjectStore((s) => s.addManimClipFromPreset);
 
   const trackClips: TimelineClipType[] = track.clipIds
     .map((id) => clips[id])
@@ -90,19 +97,77 @@ export const TrackRow: React.FC<TrackRowProps> = ({
     return null;
   };
 
+  const resolveSnappedDropTime = (rawTime: number) => {
+    const state = useProjectStore.getState();
+    if (!state.snapEnabled) return Math.max(0, rawTime);
+    const targets: number[] = [
+      0,
+      state.playheadTime,
+      ...(state.project.markers ?? []).map((m) => m.time),
+    ];
+    for (const c of trackClips) {
+      targets.push(c.startTime, c.startTime + c.duration);
+    }
+    return Math.max(0, snapTime(rawTime, targets, 10 / zoom));
+  };
+
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     if (track.locked) return;
-    if (!e.dataTransfer.types.includes('application/manimora-transition')) return;
+    const isTransition = e.dataTransfer.types.includes('application/manimora-transition');
+    const isPreset =
+      track.kind !== 'audio' && e.dataTransfer.types.includes('application/manimora-preset');
+    if (!isTransition && !isPreset) return;
+
     e.preventDefault();
     const rect = e.currentTarget.getBoundingClientRect();
     const dropTime = Math.max(0, (e.clientX - rect.left) / zoom);
-    const target = resolveDropTarget(dropTime, 1.0);
-    setDropPreviewX(target ? target.indicatorTime * zoom : null);
+
+    if (isTransition) {
+      const target = resolveDropTarget(dropTime, 1.0);
+      setDropPreviewX(target ? target.indicatorTime * zoom : null);
+    } else {
+      const snapped = resolveSnappedDropTime(dropTime);
+      setDropPreviewX(snapped * zoom);
+    }
   };
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     setDropPreviewX(null);
     if (track.locked) return;
+
+    const presetRaw = e.dataTransfer.getData('application/manimora-preset');
+    if (presetRaw && track.kind !== 'audio') {
+      e.preventDefault();
+      try {
+        const payload = JSON.parse(presetRaw) as {
+          presetId: string;
+          paramsOverride?: Record<string, ManimParamValue>;
+          customName?: string;
+        };
+        const rect = e.currentTarget.getBoundingClientRect();
+        const dropTime = resolveSnappedDropTime(
+          Math.max(0, (e.clientX - rect.left) / zoom)
+        );
+        const clipId = addManimClipFromPreset(
+          payload.presetId,
+          track.id,
+          dropTime,
+          payload.paramsOverride,
+          payload.customName
+        );
+        const st = useProjectStore.getState();
+        if (st.renderMode !== 'manual') {
+          triggerManimRenderNow(
+            clipId,
+            st.playbackQuality === 'full' ? 'high' : 'draft'
+          );
+        }
+      } catch {
+        // ignore invalid drag payload
+      }
+      return;
+    }
+
     const raw = e.dataTransfer.getData('application/manimora-transition');
     if (!raw) return;
     e.preventDefault();

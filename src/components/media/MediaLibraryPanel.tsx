@@ -10,18 +10,59 @@ import {
   Music,
   Play,
   Plus,
+  Shapes,
   Square,
   Type,
   Upload,
   Volume2,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
-import { MANIM_PRESETS } from '../../utils/manimPresets';
+import { MANIM_PRESETS, SHAPE_CATALOG } from '../../utils/manimPresets';
 import { triggerManimRenderNow } from '../../utils/manimRenderTrigger';
 import { formatDurationShort } from '../../utils/time';
 import { TRANSITION_PRESETS, type TransitionPreset } from '../../utils/transitions';
 
-type MediaTab = 'manim' | 'media' | 'stock' | 'audio' | 'transitions' | 'text';
+type MediaTab = 'manim' | 'shapes' | 'media' | 'stock' | 'audio' | 'transitions' | 'text';
+
+function renderShapePreviewSvg(kind: string, color: string) {
+  const common = {
+    stroke: color,
+    fill: color,
+    fillOpacity: 0.22,
+    strokeWidth: 2.2,
+  };
+  switch (kind) {
+    case 'square':
+      return <rect x="7" y="7" width="22" height="22" rx="1.5" {...common} />;
+    case 'rectangle':
+      return <rect x="4" y="10" width="28" height="16" rx="1.5" {...common} />;
+    case 'triangle':
+      return <polygon points="18,6 31,29 5,29" {...common} />;
+    case 'diamond':
+      return <polygon points="18,5 31,18 18,31 5,18" {...common} />;
+    case 'pentagon':
+      return <polygon points="18,5 30,14 25,29 11,29 6,14" {...common} />;
+    case 'hexagon':
+      return <polygon points="18,5 29,11.5 29,24.5 18,31 7,24.5 7,11.5" {...common} />;
+    case 'star':
+      return (
+        <polygon
+          points="18,4 21.8,13.2 31.6,14 24.1,20.5 26.4,30.2 18,25 9.6,30.2 11.9,20.5 4.4,14 14.2,13.2"
+          {...common}
+        />
+      );
+    case 'arrow':
+      return (
+        <g stroke={color} strokeWidth={2.5} fill={color} strokeLinecap="round" strokeLinejoin="round">
+          <line x1="5" y1="18" x2="27" y2="18" />
+          <polyline points="22,12 29,18 22,24" fill="none" />
+        </g>
+      );
+    case 'circle':
+    default:
+      return <circle cx="18" cy="18" r="11" {...common} />;
+  }
+}
 
 const BUILTIN_AUDIO_ITEMS = [
   {
@@ -187,7 +228,10 @@ export const MediaLibraryPanel: React.FC = () => {
 
   const handleAddPreset = (presetId: string) => {
     const clipId = addManimClipFromPreset(presetId);
-    triggerManimRenderNow(clipId, 'draft');
+    const st = useProjectStore.getState();
+    if (st.renderMode !== 'manual') {
+      triggerManimRenderNow(clipId, st.playbackQuality === 'full' ? 'high' : 'draft');
+    }
   };
 
   const handleAddStockBackground = () => {
@@ -279,6 +323,17 @@ export const MediaLibraryPanel: React.FC = () => {
             Math Magic
           </button>
           <button
+            onClick={() => setActiveTab('shapes')}
+            className={`px-2 py-1.5 text-xs font-medium rounded-t transition-colors flex items-center gap-1 shrink-0 ${
+              activeTab === 'shapes'
+                ? 'bg-zinc-950 text-teal-400 border-t border-x border-zinc-800'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Shapes className="w-3.5 h-3.5" />
+            Shapes
+          </button>
+          <button
             onClick={() => setActiveTab('media')}
             className={`px-2 py-1.5 text-xs font-medium rounded-t transition-colors flex items-center gap-1 shrink-0 ${
               activeTab === 'media'
@@ -349,13 +404,21 @@ export const MediaLibraryPanel: React.FC = () => {
         {activeTab === 'manim' && (
           <div className="space-y-2.5">
             <div className="text-[11px] text-zinc-400 leading-relaxed">
-              Click any card to add &amp; auto-render a transparent math animation:
+              Click or <strong className="text-zinc-200">drag &amp; drop</strong> any card onto a timeline track:
             </div>
-            {MANIM_PRESETS.map((preset) => (
+            {MANIM_PRESETS.filter((p) => p.id !== 'shape_object').map((preset) => (
               <button
                 key={preset.id}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(
+                    'application/manimora-preset',
+                    JSON.stringify({ presetId: preset.id })
+                  );
+                  e.dataTransfer.effectAllowed = 'copy';
+                }}
                 onClick={() => handleAddPreset(preset.id)}
-                className={`w-full text-left p-3 rounded-xl ${preset.accentGradient} border transition-colors group`}
+                className={`w-full text-left p-3 rounded-xl ${preset.accentGradient} border transition-colors group cursor-grab active:cursor-grabbing`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-zinc-100 truncate">
@@ -370,6 +433,59 @@ export const MediaLibraryPanel: React.FC = () => {
                 </p>
               </button>
             ))}
+          </div>
+        )}
+
+        {activeTab === 'shapes' && (
+          <div className="space-y-3">
+            <p className="text-[11px] text-zinc-400 leading-relaxed">
+              Click or <strong className="text-zinc-200">drag onto the timeline</strong>. Put two shapes side-by-side and glue them with a <strong className="text-teal-300">Math Morph</strong> transition so one smoothly morphs into the other!
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {SHAPE_CATALOG.map((sh) => {
+                const paramsOverride = {
+                  shapeKind: sh.kind,
+                  strokeColor: sh.color,
+                  fillColor: sh.color,
+                };
+                return (
+                  <button
+                    key={sh.kind}
+                    type="button"
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData(
+                        'application/manimora-preset',
+                        JSON.stringify({
+                          presetId: 'shape_object',
+                          paramsOverride,
+                          customName: sh.name,
+                        })
+                      );
+                      e.dataTransfer.effectAllowed = 'copy';
+                    }}
+                    onClick={() => {
+                      const clipId = addManimClipFromPreset(
+                        'shape_object',
+                        undefined,
+                        undefined,
+                        paramsOverride,
+                        sh.name
+                      );
+                      triggerManimRenderNow(clipId, 'draft');
+                    }}
+                    className="p-2.5 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-teal-500/70 hover:bg-zinc-800/80 flex flex-col items-center gap-1.5 cursor-grab active:cursor-grabbing transition-colors"
+                  >
+                    <svg viewBox="0 0 36 36" className="w-9 h-9">
+                      {renderShapePreviewSvg(sh.kind, sh.color)}
+                    </svg>
+                    <span className="text-[11px] font-medium text-zinc-200">
+                      {sh.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 

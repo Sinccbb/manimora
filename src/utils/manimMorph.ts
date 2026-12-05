@@ -1,4 +1,9 @@
-﻿import type { EquationStep, TimelineClip, TransitionKind } from '../types/project';
+﻿import type {
+  EquationStep,
+  ManimParamValue,
+  TimelineClip,
+  TransitionKind,
+} from '../types/project';
 
 /**
  * Splits a LaTeX string into tokens for Manim Community v0.21+/v0.22+
@@ -331,6 +336,40 @@ const MORPH_HEADER = `from manim import *
 SKALA_UNIVERSAL = 1.2
 `;
 
+export function buildManimShapeExpr(
+  params: Record<string, ManimParamValue> | undefined
+): string {
+  const p = params ?? {};
+  const kind = String(p.shapeKind || 'circle');
+  const stroke = safeHexColor(p.strokeColor, '#2dd4bf');
+  const fill = safeHexColor(p.fillColor, stroke);
+  const op = Math.min(1, Math.max(0, Number(p.fillOpacity ?? 0.25)));
+  const sw = Math.min(20, Math.max(1, Number(p.strokeWidth ?? 6)));
+  const r = Math.min(3.5, Math.max(0.4, Number(p.size ?? 1.6)));
+
+  switch (kind) {
+    case 'square':
+      return `Square(side_length=${(r * 1.8).toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)})`;
+    case 'rectangle':
+      return `Rectangle(width=${(r * 2.4).toFixed(2)}, height=${(r * 1.45).toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)})`;
+    case 'triangle':
+      return `Triangle(color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)}).scale(${(r * 1.15).toFixed(2)})`;
+    case 'diamond':
+      return `Square(side_length=${(r * 1.65).toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)}).rotate(45 * DEGREES)`;
+    case 'pentagon':
+      return `RegularPolygon(n=5, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)}).scale(${(r * 1.1).toFixed(2)})`;
+    case 'hexagon':
+      return `RegularPolygon(n=6, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)}).scale(${(r * 1.1).toFixed(2)})`;
+    case 'star':
+      return `Star(n=5, outer_radius=${r.toFixed(2)}, inner_radius=${(r * 0.45).toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)})`;
+    case 'arrow':
+      return `Arrow(LEFT * ${r.toFixed(2)}, RIGHT * ${r.toFixed(2)}, color="${stroke}", stroke_width=${sw}, buff=0)`;
+    case 'circle':
+    default:
+      return `Circle(radius=${r.toFixed(2)}, color="${stroke}", stroke_width=${sw}, fill_color="${fill}", fill_opacity=${op.toFixed(2)})`;
+  }
+}
+
 export function generateManimMorphCode(
   kind: TransitionKind,
   leftClip: TimelineClip | undefined,
@@ -343,20 +382,55 @@ export function generateManimMorphCode(
   const visB = extractClipVisual(rightClip, 'first', projectWidth, projectHeight);
   const rt = Math.max(0.25, duration).toFixed(2);
 
+  const isShapeA = leftClip?.manim?.presetId === 'shape_object';
+  const isShapeB = rightClip?.manim?.presetId === 'shape_object';
+
   const posA = `RIGHT * ${visA.offsetX.toFixed(3)} + UP * ${(visA.offsetY - visA.shiftDown).toFixed(3)}`;
   const posB = `RIGHT * ${visB.offsetX.toFixed(3)} + UP * ${(visB.offsetY - visB.shiftDown).toFixed(3)}`;
   const titlePosA = `RIGHT * ${visA.offsetX.toFixed(3)} + UP * ${(visA.offsetY + 1.25).toFixed(3)}`;
   const titlePosB = `RIGHT * ${visB.offsetX.toFixed(3)} + UP * ${(visB.offsetY + 1.25).toFixed(3)}`;
 
+  const objALine = isShapeA
+    ? `        eq_a = ${buildManimShapeExpr(leftClip?.manim?.params)}.scale(SKALA_UNIVERSAL * ${visA.scale.toFixed(3)}).move_to(${posA})`
+    : `        eq_a = MathTex(${texArgs(visA.latex)}, font_size=${visA.fontSize}, color="${visA.color}").scale(SKALA_UNIVERSAL * ${visA.scale.toFixed(3)}).move_to(${posA})`;
+
+  const objBLine = isShapeB
+    ? `        eq_b = ${buildManimShapeExpr(rightClip?.manim?.params)}.scale(SKALA_UNIVERSAL * ${visB.scale.toFixed(3)}).move_to(${posB})`
+    : `        eq_b = MathTex(${texArgs(visB.latex)}, font_size=${visB.fontSize}, color="${visB.color}").scale(SKALA_UNIVERSAL * ${visB.scale.toFixed(3)}).move_to(${posB})`;
+
   const setupLines: string[] = [
-    `        eq_a = MathTex(${texArgs(visA.latex)}, font_size=${visA.fontSize}, color="${visA.color}").scale(SKALA_UNIVERSAL * ${visA.scale.toFixed(3)}).move_to(${posA})`,
-    `        eq_b = MathTex(${texArgs(visB.latex)}, font_size=${visB.fontSize}, color="${visB.color}").scale(SKALA_UNIVERSAL * ${visB.scale.toFixed(3)}).move_to(${posB})`,
+    objALine,
+    objBLine,
     `        if eq_a.width > config.frame_width * 0.88: eq_a.scale_to_fit_width(config.frame_width * 0.88)`,
     `        if eq_b.width > config.frame_width * 0.88: eq_b.scale_to_fit_width(config.frame_width * 0.88)`,
     `        self.add(eq_a)`,
   ];
 
   const extraAnims: string[] = [];
+
+  // Handle optional labels on Shape objects
+  const lblA = isShapeA ? String(leftClip?.manim?.params?.label ?? '').trim() : '';
+  const lblB = isShapeB ? String(rightClip?.manim?.params?.label ?? '').trim() : '';
+  if (lblA && lblB) {
+    setupLines.push(
+      `        slbl_a = Text(${pyLit(lblA)}, font_size=40, color=WHITE).scale(SKALA_UNIVERSAL * ${visA.scale.toFixed(3)}).move_to(eq_a.get_center())`,
+      `        slbl_b = Text(${pyLit(lblB)}, font_size=40, color=WHITE).scale(SKALA_UNIVERSAL * ${visB.scale.toFixed(3)}).move_to(eq_b.get_center())`,
+      `        self.add(slbl_a)`
+    );
+    extraAnims.push('ReplacementTransform(slbl_a, slbl_b)');
+  } else if (lblA) {
+    setupLines.push(
+      `        slbl_a = Text(${pyLit(lblA)}, font_size=40, color=WHITE).scale(SKALA_UNIVERSAL * ${visA.scale.toFixed(3)}).move_to(eq_a.get_center())`,
+      `        self.add(slbl_a)`
+    );
+    extraAnims.push('FadeOut(slbl_a)');
+  } else if (lblB) {
+    setupLines.push(
+      `        slbl_b = Text(${pyLit(lblB)}, font_size=40, color=WHITE).scale(SKALA_UNIVERSAL * ${visB.scale.toFixed(3)}).move_to(eq_b.get_center())`
+    );
+    extraAnims.push('FadeIn(slbl_b)');
+  }
+
   if (visA.title && visB.title) {
     setupLines.push(
       `        title_a = Text(${pyLit(visA.title)}, font_size=38, color=WHITE).scale(SKALA_UNIVERSAL * ${visA.scale.toFixed(3)}).move_to(${titlePosA})`,
@@ -381,7 +455,7 @@ export function generateManimMorphCode(
 
   const extraSuffix = extraAnims.length > 0 ? `, ${extraAnims.join(', ')}` : '';
 
-  if (kind === 'manim_transform_matching_tex') {
+  if (kind === 'manim_transform_matching_tex' && !isShapeA && !isShapeB) {
     return `${MORPH_HEADER}
 
 class ManiMoraMorphScene(Scene):
@@ -391,7 +465,10 @@ ${setupLines.join('\n')}
 `;
   }
 
-  if (kind === 'manim_replacement_transform') {
+  if (
+    kind === 'manim_replacement_transform' ||
+    (kind === 'manim_transform_matching_tex' && (isShapeA || isShapeB))
+  ) {
     return `${MORPH_HEADER}
 
 class ManiMoraMorphScene(Scene):
@@ -402,6 +479,8 @@ ${setupLines.join('\n')}
   }
 
   const half = Math.max(0.15, duration / 2).toFixed(2);
+  const outCmd = isShapeA ? 'Uncreate(eq_a)' : 'Unwrite(eq_a)';
+  const inCmd = isShapeB ? 'Create(eq_b)' : 'Write(eq_b)';
   const outTitle = visA.title && !visB.title ? ', FadeOut(title_a)' : '';
   const inTitle = !visA.title && visB.title ? ', FadeIn(title_b)' : visA.title && visB.title && visA.title !== visB.title ? ', ReplacementTransform(title_a, title_b)' : '';
   return `${MORPH_HEADER}
@@ -409,7 +488,7 @@ ${setupLines.join('\n')}
 class ManiMoraMorphScene(Scene):
     def construct(self):
 ${setupLines.join('\n')}
-        self.play(Unwrite(eq_a)${outTitle}, run_time=${half})
-        self.play(Write(eq_b)${inTitle}, run_time=${half})
+        self.play(${outCmd}${outTitle}, run_time=${half})
+        self.play(${inCmd}${inTitle}, run_time=${half})
 `;
 }

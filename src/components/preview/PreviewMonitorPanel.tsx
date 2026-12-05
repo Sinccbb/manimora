@@ -116,6 +116,13 @@ function getInstantManimPreviewText(clip: TimelineClip): {
       formula: prettifyLatexForInstantPreview(String(p.bottomFormula || 'a^2 + b^2 = c^2')),
     };
   }
+  if (pid === 'shape_object') {
+    const sk = String(p.shapeKind || 'circle');
+    return {
+      title: `Shape: ${sk.charAt(0).toUpperCase() + sk.slice(1)}`,
+      formula: String(p.label || sk.toUpperCase()),
+    };
+  }
   if (pid === 'bar_chart') {
     return {
       title: String(p.title || 'Chart'),
@@ -1434,6 +1441,47 @@ export const PreviewMonitorPanel: React.FC = () => {
                 placeholder="Formula (e.g. a^2 + b^2 = c^2)"
                 onChange={(e) => patchPreset({ bottomFormula: e.target.value })}
                 className="flex-1 min-w-[110px] bg-zinc-950 border border-zinc-700 focus:border-teal-400 outline-none rounded px-1.5 py-0.5 text-[11px] font-mono text-zinc-100"
+              />
+            </div>
+          );
+        }
+
+        if (pid === 'shape_object') {
+          return (
+            <div className="px-3 py-1.5 border-t border-zinc-800 bg-zinc-900/95 flex flex-wrap items-center gap-1.5 shrink-0 text-[11px]">
+              <span className="text-[10px] font-semibold text-teal-300 shrink-0">
+                Shape:
+              </span>
+              <select
+                value={String(p.shapeKind || 'circle')}
+                onChange={(e) => patchPreset({ shapeKind: e.target.value })}
+                className="bg-zinc-950 border border-zinc-700 rounded px-1.5 py-0.5 text-[10px] text-teal-200 outline-none"
+              >
+                <option value="circle">Circle</option>
+                <option value="square">Square</option>
+                <option value="rectangle">Rectangle</option>
+                <option value="triangle">Triangle</option>
+                <option value="diamond">Diamond</option>
+                <option value="pentagon">Pentagon</option>
+                <option value="hexagon">Hexagon</option>
+                <option value="star">Star</option>
+                <option value="arrow">Arrow</option>
+              </select>
+              <input
+                type="text"
+                value={String(p.label ?? '')}
+                placeholder="Optional label"
+                onChange={(e) => patchPreset({ label: e.target.value })}
+                className="flex-1 min-w-[90px] bg-zinc-950 border border-zinc-700 focus:border-teal-400 outline-none rounded px-1.5 py-0.5 text-[11px] text-zinc-100"
+              />
+              <input
+                type="color"
+                value={String(p.strokeColor || '#2dd4bf')}
+                onChange={(e) =>
+                  patchPreset({ strokeColor: e.target.value, fillColor: e.target.value })
+                }
+                title="Shape Color"
+                className="w-6 h-6 bg-transparent border border-zinc-700 rounded cursor-pointer shrink-0"
               />
             </div>
           );

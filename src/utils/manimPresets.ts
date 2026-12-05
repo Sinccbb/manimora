@@ -1,5 +1,5 @@
 ﻿import type { EquationStep, ManimParamValue } from '../types/project';
-import { tokenizeLatexForManim } from './manimMorph';
+import { buildManimShapeExpr, tokenizeLatexForManim } from './manimMorph';
 
 export type PresetFieldType = 'text' | 'number' | 'color' | 'select' | 'boolean';
 
@@ -270,6 +270,50 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
     ],
   },
   {
+    id: 'shape_object',
+    title: 'Shape Object',
+    subtitle: '2D geometric shape that can morph smoothly into other shapes',
+    badge: 'Shape',
+    accentGradient: 'bg-zinc-900 border-zinc-800 hover:border-teal-500/70 hover:bg-zinc-800/80',
+    defaultParams: {
+      shapeKind: 'circle',
+      strokeColor: '#2dd4bf',
+      fillColor: '#2dd4bf',
+      fillOpacity: 0.25,
+      strokeWidth: 6,
+      size: 1.6,
+      label: '',
+      inDuration: 0.8,
+      holdDuration: 1.6,
+      outDuration: 0.6,
+    },
+    fields: [
+      {
+        key: 'shapeKind',
+        label: 'Shape Type',
+        type: 'select',
+        options: [
+          { label: 'Circle', value: 'circle' },
+          { label: 'Square', value: 'square' },
+          { label: 'Rectangle', value: 'rectangle' },
+          { label: 'Triangle', value: 'triangle' },
+          { label: 'Diamond', value: 'diamond' },
+          { label: 'Pentagon', value: 'pentagon' },
+          { label: 'Hexagon', value: 'hexagon' },
+          { label: 'Star', value: 'star' },
+          { label: 'Arrow', value: 'arrow' },
+        ],
+      },
+      { key: 'strokeColor', label: 'Stroke Color', type: 'color' },
+      { key: 'fillColor', label: 'Fill Color', type: 'color' },
+      { key: 'fillOpacity', label: 'Fill Opacity (0 - 1)', type: 'number', min: 0, max: 1, step: 0.05 },
+      { key: 'strokeWidth', label: 'Stroke Width', type: 'number', min: 1, max: 16, step: 1 },
+      { key: 'size', label: 'Shape Size', type: 'number', min: 0.4, max: 3.5, step: 0.1 },
+      { key: 'label', label: 'Center Label (optional)', type: 'text', placeholder: 'e.g. A or r' },
+      ...TIMING_FIELDS,
+    ],
+  },
+  {
     id: 'blank_scene',
     title: 'Blank Scene',
     subtitle: 'Empty canvas ready for your own Manim Python code',
@@ -390,11 +434,43 @@ export function getStepTiming(
   return { inDur, holdDur, outDur, speed, total };
 }
 
+export const SHAPE_CATALOG = [
+  { kind: 'circle', name: 'Circle', color: '#2dd4bf' },
+  { kind: 'square', name: 'Square', color: '#38bdf8' },
+  { kind: 'rectangle', name: 'Rectangle', color: '#60a5fa' },
+  { kind: 'triangle', name: 'Triangle', color: '#a78bfa' },
+  { kind: 'diamond', name: 'Diamond', color: '#f472b6' },
+  { kind: 'pentagon', name: 'Pentagon', color: '#fbbf24' },
+  { kind: 'hexagon', name: 'Hexagon', color: '#34d399' },
+  { kind: 'star', name: 'Star', color: '#facc15' },
+  { kind: 'arrow', name: 'Arrow', color: '#fb7185' },
+] as const;
+
 export function generateCodeFromPreset(
   presetId: string,
   params: Record<string, ManimParamValue>
 ): string {
   const { inDur, holdDur, outDur } = readTiming(params);
+
+  if (presetId === 'shape_object') {
+    const shapeExpr = buildManimShapeExpr(params);
+    const label = String(params.label ?? '').trim();
+    const hasLabel = label.length > 0;
+    return `${CREATOR_HEADER}
+
+class ManiMoraScene(Scene):
+    def construct(self):
+        add_optional_bg(self)
+        shape = ${shapeExpr}.scale(SKALA_UNIVERSAL)
+        ${hasLabel ? `lbl = Text(${pyLit(label)}, font_size=40, color=WHITE).scale(SKALA_UNIVERSAL).move_to(shape.get_center())` : ''}
+${
+  inDur <= 0.05
+    ? `        self.add(shape${hasLabel ? ', lbl' : ''})`
+    : `        self.play(Create(shape)${hasLabel ? ', FadeIn(lbl)' : ''}, run_time=${inDur.toFixed(2)})`
+}
+${holdDur > 0.05 ? `        self.wait(${holdDur.toFixed(2)})` : ''}${outAnimCode(outDur)}
+`;
+  }
 
   if (presetId === 'blank_scene') {
     const totalWait = Math.max(0.5, inDur + holdDur + outDur);

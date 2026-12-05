@@ -7,6 +7,7 @@ import type {
   EasingType,
   EquationStep,
   ManimClipConfig,
+  ManimParamValue,
   MediaAsset,
   ProjectData,
   TextOverlayConfig,
@@ -76,7 +77,13 @@ interface ProjectStoreState {
   addAssets: (assets: MediaAsset[]) => void;
   addClipFromAsset: (assetId: string, trackId?: string, startTime?: number) => void;
   addManimPlaceholderClip: (title: string, presetId?: string) => string;
-  addManimClipFromPreset: (presetId: string) => string;
+  addManimClipFromPreset: (
+    presetId: string,
+    explicitTrackId?: string,
+    explicitStartTime?: number,
+    paramsOverride?: Record<string, ManimParamValue>,
+    customName?: string
+  ) => string;
   addTextClip: (text: string) => void;
   setAspectRatio: (width: number, height: number) => void;
   updateManimConfig: (
@@ -869,41 +876,58 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     return clipId;
   },
 
-  addManimClipFromPreset: (presetId) => {
+  addManimClipFromPreset: (
+    presetId,
+    explicitTrackId,
+    explicitStartTime,
+    paramsOverride,
+    customName
+  ) => {
     const preset = MANIM_PRESETS.find((p) => p.id === presetId) ?? MANIM_PRESETS[0];
     const clipId = createId('manim');
-    const code = generateCodeFromPreset(preset.id, preset.defaultParams);
+    const mergedParams = {
+      ...structuredClone(preset.defaultParams),
+      ...(paramsOverride ?? {}),
+    };
+    const code = generateCodeFromPreset(preset.id, mergedParams);
 
     set((s) => ({
       ...withHistory(s, (proj) => {
-        const trackId = findDefaultTrackForKind(proj, 'manim');
+        const requestedTrack = explicitTrackId ? proj.tracks[explicitTrackId] : undefined;
+        const trackId =
+          requestedTrack && !requestedTrack.locked && requestedTrack.kind !== 'audio'
+            ? requestedTrack.id
+            : findDefaultTrackForKind(proj, 'manim');
         const track = proj.tracks[trackId];
         if (!track || track.locked) return proj;
 
         const initialDuration =
-          preset.id === 'equation_morph' && Array.isArray(preset.defaultParams.steps)
+          preset.id === 'equation_morph' && Array.isArray(mergedParams.steps)
             ? Math.max(
                 0.5,
-                (preset.defaultParams.steps as EquationStep[]).reduce(
+                (mergedParams.steps as EquationStep[]).reduce(
                   (acc, st, idx, arr) => acc + getStepTiming(st, idx === arr.length - 1).total,
                   0
                 )
               )
             : preset.id === 'dynamic_variable'
-              ? Math.max(0.8, Number(preset.defaultParams.duration ?? 4.0))
+              ? Math.max(0.8, Number(mergedParams.duration ?? 4.0))
               : Math.max(
                   0.5,
-                  Number(preset.defaultParams.inDuration ?? 0.8) +
-                    Number(preset.defaultParams.holdDuration ?? 1.5) +
-                    Number(preset.defaultParams.outDuration ?? 0.6)
+                  Number(mergedParams.inDuration ?? 0.8) +
+                    Number(mergedParams.holdDuration ?? 1.5) +
+                    Number(mergedParams.outDuration ?? 0.6)
                 );
 
         const newClip: TimelineClip = {
           id: clipId,
           trackId,
           kind: 'manim',
-          name: preset.title,
-          startTime: s.playheadTime,
+          name: customName || preset.title,
+          startTime:
+            explicitStartTime !== undefined
+              ? Math.max(0, Math.round(explicitStartTime * 1000) / 1000)
+              : s.playheadTime,
           duration: initialDuration,
           sourceIn: 0,
           speed: 1,
@@ -913,11 +937,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
           manim: {
             mode: preset.id === 'ai_magic' ? 'ai' : 'preset',
             presetId: preset.id,
-            params: structuredClone(preset.defaultParams),
+            params: mergedParams,
             code,
             prompt:
               preset.id === 'ai_magic'
-                ? String(preset.defaultParams.prompt ?? '')
+                ? String(mergedParams.prompt ?? '')
                 : undefined,
             renderStatus: 'idle',
           },
