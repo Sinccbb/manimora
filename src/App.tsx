@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { TopBar } from './components/layout/TopBar';
+import { StartScreen } from './components/layout/StartScreen';
 import { MediaLibraryPanel } from './components/media/MediaLibraryPanel';
 import { PreviewMonitorPanel } from './components/preview/PreviewMonitorPanel';
 import { InspectorPanel } from './components/inspector/InspectorPanel';
@@ -9,6 +10,7 @@ import type { ProjectData } from './types/project';
 import { validateProjectData } from './utils/projectIO';
 
 export const App: React.FC = () => {
+  const [showStartScreen, setShowStartScreen] = useState(true);
   const [timelineHeight, setTimelineHeight] = useState(290);
   const [leftWidth, setLeftWidth] = useState(310);
   const [rightWidth, setRightWidth] = useState(330);
@@ -179,6 +181,16 @@ export const App: React.FC = () => {
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   };
+
+  if (showStartScreen) {
+    return (
+      <StartScreen
+        recoveryCandidate={recoveryCandidate}
+        onDismissRecovery={() => setRecoveryCandidate(null)}
+        onEnterEditor={() => setShowStartScreen(false)}
+      />
+    );
+  }
 
   return (
     <div className="h-screen w-screen flex flex-col bg-zinc-950 text-zinc-100 overflow-hidden">

@@ -174,6 +174,7 @@ export const PreviewMonitorPanel: React.FC = () => {
   const loadProject = useProjectStore((s) => s.loadProject);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const stageOuterRef = useRef<HTMLDivElement>(null);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const morphVideoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({});
@@ -189,6 +190,10 @@ export const PreviewMonitorPanel: React.FC = () => {
     width: 0,
     height: 0,
   });
+  const [outerSize, setOuterSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
 
   useEffect(() => {
     window.manimora
@@ -196,6 +201,18 @@ export const PreviewMonitorPanel: React.FC = () => {
       .then(setRecentProjects)
       .catch(() => {});
   }, [project.settings.name]);
+
+  useEffect(() => {
+    const outer = stageOuterRef.current;
+    if (!outer) return;
+    const updateOuter = () => {
+      setOuterSize({ width: outer.clientWidth, height: outer.clientHeight });
+    };
+    updateOuter();
+    const ro = new ResizeObserver(updateOuter);
+    ro.observe(outer);
+    return () => ro.disconnect();
+  }, [isFullscreen]);
 
   useEffect(() => {
     const el = stageRef.current;
@@ -207,7 +224,7 @@ export const PreviewMonitorPanel: React.FC = () => {
     const ro = new ResizeObserver(updateSize);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [isFullscreen, project.settings.width, project.settings.height]);
+  }, [isFullscreen, project.settings.width, project.settings.height, outerSize.width, outerSize.height]);
 
   const displayScale =
     stageSize.width > 0 && project.settings.width > 0
@@ -819,15 +836,18 @@ export const PreviewMonitorPanel: React.FC = () => {
       })}
 
       {/* Stage */}
-      <div className="flex-1 flex items-center justify-center p-4 overflow-hidden bg-zinc-950 relative">
+      <div
+        ref={stageOuterRef}
+        className="flex-1 flex items-center justify-center p-3 overflow-y-auto bg-zinc-900/95 relative"
+      >
         {!hasAnyClips ? (
-          <div className="max-w-lg w-full p-5 rounded-2xl bg-zinc-900/90 border border-zinc-800 text-center space-y-4">
-            <div className="space-y-1">
+          <div className="my-auto max-w-lg w-full p-4 rounded-2xl bg-zinc-950/90 border border-zinc-800 text-center space-y-3 shadow-xl">
+            <div className="space-y-0.5">
               <h2 className="text-sm font-semibold text-zinc-100">
                 Create a Math Animation in 1 Click
               </h2>
-              <p className="text-xs text-zinc-400">
-                Pick a template below to instantly generate &amp; preview your animation — no coding required.
+              <p className="text-[11px] text-zinc-400">
+                Pick a template below to instantly generate &amp; preview your animation.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2 text-left">
@@ -838,19 +858,19 @@ export const PreviewMonitorPanel: React.FC = () => {
                     const id = addManimClipFromPreset(p.id);
                     triggerManimRenderNow(id, 'draft');
                   }}
-                  className={`p-3 rounded-xl ${p.accentGradient} border transition-colors`}
+                  className={`p-2.5 rounded-xl ${p.accentGradient} border transition-colors`}
                 >
                   <div className="text-xs font-semibold text-zinc-100">
                     {p.title}
                   </div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5 line-clamp-2">
+                  <div className="text-[10px] text-zinc-400 mt-0.5 line-clamp-2">
                     {p.subtitle}
                   </div>
                 </button>
               ))}
             </div>
             {recentProjects.length > 0 && (
-              <div className="pt-3 border-t border-zinc-800 text-left space-y-1.5">
+              <div className="pt-2.5 border-t border-zinc-800 text-left space-y-1.5">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                   Recent Projects (.manimora)
                 </div>
@@ -868,7 +888,7 @@ export const PreviewMonitorPanel: React.FC = () => {
                         }
                       }}
                       title={rp.filePath}
-                      className="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 hover:border-teal-500/50 text-[11px] text-zinc-200 truncate max-w-[200px]"
+                      className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-teal-500/50 text-[11px] text-zinc-200 truncate max-w-[200px]"
                     >
                       {rp.name}
                     </button>
@@ -877,19 +897,32 @@ export const PreviewMonitorPanel: React.FC = () => {
               </div>
             )}
           </div>
-        ) : (
+        ) : (() => {
+          const availW = Math.max(120, (outerSize.width || 420) - 24);
+          const availH = Math.max(90, (outerSize.height || 320) - 24);
+          let fittedW = availW;
+          let fittedH = fittedW / aspectRatio;
+          if (fittedH > availH) {
+            fittedH = availH;
+            fittedW = fittedH * aspectRatio;
+          }
+          return (
           <div
             ref={stageRef}
             style={{
-              aspectRatio: `${aspectRatio}`,
-              maxHeight: '100%',
-              maxWidth: '100%',
+              width: `${Math.round(fittedW)}px`,
+              height: `${Math.round(fittedH)}px`,
             }}
-            className="relative h-full bg-black border border-zinc-800 rounded shadow-2xl overflow-hidden flex items-center justify-center"
+            className="relative bg-black border-2 border-zinc-500/85 ring-1 ring-white/15 rounded shadow-[0_10px_35px_rgba(0,0,0,0.95)] overflow-hidden flex items-center justify-center shrink-0"
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) selectClip(null);
             }}
           >
+            {playbackQuality === 'draft' && (
+              <div className="absolute top-1.5 left-1.5 z-50 px-1.5 py-0.5 rounded bg-zinc-900/85 border border-zinc-700/80 text-[9px] font-mono text-zinc-300 pointer-events-none">
+                {project.settings.width}×{project.settings.height}
+              </div>
+            )}
             {activeVisualClips.length === 0 && (
               <div className="text-xs text-zinc-600 pointer-events-none">
                 No active clip at playhead
@@ -936,11 +969,7 @@ export const PreviewMonitorPanel: React.FC = () => {
 
                     if (tr.kind.startsWith('manim_')) {
                       if (tr.renderedMorphPath) {
-                        const morphReady =
-                          (morphVideoRefs.current[tr.id]?.readyState ?? 0) >= 2;
-                        if (morphReady) {
-                          trOpacity = 0;
-                        }
+                        trOpacity = 0;
                       } else {
                         trOpacity *= isIncoming ? p : 1 - p;
                       }
@@ -1762,7 +1791,8 @@ export const PreviewMonitorPanel: React.FC = () => {
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* Quick-Edit Bar (Placed cleanly ABOVE Play Controls, never covering the Preview canvas) */}
