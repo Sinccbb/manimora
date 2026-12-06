@@ -183,6 +183,7 @@ interface ExtractedClipVisual {
   offsetX: number;
   offsetY: number;
   scale: number;
+  rotation: number;
 }
 
 function safeHexColor(val: unknown, fallback: string): string {
@@ -201,6 +202,7 @@ function extractClipVisual(
   const offsetX = clip ? (clip.transform.x / Math.max(1, projectWidth)) * manimFrameW : 0;
   const offsetY = clip ? (-clip.transform.y / Math.max(1, projectHeight)) * manimFrameH : 0;
   const scale = clip ? Math.max(0.2, (clip.transform.scaleX + clip.transform.scaleY) / 2) : 1;
+  const rotation = clip ? clip.transform.rotation || 0 : 0;
 
   if (!clip?.manim) {
     if (clip?.kind === 'text' && clip.textOverlay?.text) {
@@ -213,6 +215,7 @@ function extractClipVisual(
         offsetX,
         offsetY,
         scale,
+        rotation,
       };
     }
     return {
@@ -224,6 +227,7 @@ function extractClipVisual(
       offsetX,
       offsetY,
       scale,
+      rotation,
     };
   }
 
@@ -248,6 +252,7 @@ function extractClipVisual(
         offsetX,
         offsetY,
         scale,
+        rotation,
       };
     }
   }
@@ -265,6 +270,7 @@ function extractClipVisual(
       offsetX,
       offsetY,
       scale,
+      rotation,
     };
   }
 
@@ -279,6 +285,7 @@ function extractClipVisual(
       offsetX,
       offsetY,
       scale,
+      rotation,
     };
   }
 
@@ -292,6 +299,7 @@ function extractClipVisual(
       offsetX,
       offsetY,
       scale,
+      rotation,
     };
   }
 
@@ -305,6 +313,7 @@ function extractClipVisual(
       offsetX,
       offsetY,
       scale,
+      rotation,
     };
   }
 
@@ -328,6 +337,7 @@ function extractClipVisual(
     offsetX,
     offsetY,
     scale,
+    rotation,
   };
 }
 
@@ -397,13 +407,22 @@ export function generateManimMorphCode(
   const titlePosA = `RIGHT * ${visA.offsetX.toFixed(3)} + UP * ${(visA.offsetY + 1.25).toFixed(3)}`;
   const titlePosB = `RIGHT * ${visB.offsetX.toFixed(3)} + UP * ${(visB.offsetY + 1.25).toFixed(3)}`;
 
+  const rotAChain =
+    Math.abs(visA.rotation) > 0.01
+      ? `.rotate(${(-visA.rotation).toFixed(3)} * DEGREES)`
+      : '';
+  const rotBChain =
+    Math.abs(visB.rotation) > 0.01
+      ? `.rotate(${(-visB.rotation).toFixed(3)} * DEGREES)`
+      : '';
+
   const objALine = isShapeA
-    ? `        eq_a = ${buildManimShapeExpr(leftClip?.manim?.params)}.scale(SKALA_UNIVERSAL * ${visA.scale.toFixed(3)}).move_to(${posA})`
-    : `        eq_a = MathTex(${texArgs(visA.latex)}, font_size=${visA.fontSize}, color="${visA.color}").scale(SKALA_UNIVERSAL * ${visA.scale.toFixed(3)}).move_to(${posA})`;
+    ? `        eq_a = ${buildManimShapeExpr(leftClip?.manim?.params)}.scale(SKALA_UNIVERSAL * ${visA.scale.toFixed(3)})${rotAChain}.move_to(${posA})`
+    : `        eq_a = MathTex(${texArgs(visA.latex)}, font_size=${visA.fontSize}, color="${visA.color}").scale(SKALA_UNIVERSAL * ${visA.scale.toFixed(3)})${rotAChain}.move_to(${posA})`;
 
   const objBLine = isShapeB
-    ? `        eq_b = ${buildManimShapeExpr(rightClip?.manim?.params)}.scale(SKALA_UNIVERSAL * ${visB.scale.toFixed(3)}).move_to(${posB})`
-    : `        eq_b = MathTex(${texArgs(visB.latex)}, font_size=${visB.fontSize}, color="${visB.color}").scale(SKALA_UNIVERSAL * ${visB.scale.toFixed(3)}).move_to(${posB})`;
+    ? `        eq_b = ${buildManimShapeExpr(rightClip?.manim?.params)}.scale(SKALA_UNIVERSAL * ${visB.scale.toFixed(3)})${rotBChain}.move_to(${posB})`
+    : `        eq_b = MathTex(${texArgs(visB.latex)}, font_size=${visB.fontSize}, color="${visB.color}").scale(SKALA_UNIVERSAL * ${visB.scale.toFixed(3)})${rotBChain}.move_to(${posB})`;
 
   const setupLines: string[] = [
     objALine,

@@ -2144,13 +2144,31 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       })
     ),
 
-  updateClipTransform: (clipId, patch, recordHistory = true) =>
+  updateClipTransform: (clipId, patch, recordHistory = true) => {
+    const geometryChanged =
+      patch.x !== undefined ||
+      patch.y !== undefined ||
+      patch.scaleX !== undefined ||
+      patch.scaleY !== undefined ||
+      patch.rotation !== undefined;
+
     set((s) =>
       withHistory(
         s,
         (proj) => {
           const clip = proj.clips[clipId];
           if (!clip) return proj;
+          const nextTransitions = { ...(proj.transitions ?? {}) };
+          if (geometryChanged) {
+            for (const [tid, tr] of Object.entries(nextTransitions)) {
+              if (
+                tr.kind.startsWith('manim_') &&
+                (tr.leftClipId === clipId || tr.rightClipId === clipId)
+              ) {
+                nextTransitions[tid] = { ...tr, morphStatus: 'idle' };
+              }
+            }
+          }
           return {
             ...proj,
             clips: {
@@ -2160,11 +2178,33 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
                 transform: { ...clip.transform, ...patch },
               },
             },
+            transitions: nextTransitions,
           };
         },
         recordHistory
       )
-    ),
+    );
+
+    if (geometryChanged) {
+      const st = get();
+      if (st.renderMode !== 'manual') {
+        const attached = Object.values(st.project.transitions ?? {}).filter(
+          (tr) =>
+            tr.kind.startsWith('manim_') &&
+            (tr.leftClipId === clipId || tr.rightClipId === clipId)
+        );
+        if (attached.length > 0) {
+          import('../utils/manimRenderTrigger')
+            .then(({ scheduleTransitionMorphAutoRender }) => {
+              for (const tr of attached) {
+                scheduleTransitionMorphAutoRender(tr.id, 350);
+              }
+            })
+            .catch(() => {});
+        }
+      }
+    }
+  },
 
   centerClipOnCanvas: (explicitId) =>
     set((s) => {
