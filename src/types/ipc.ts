@@ -144,6 +144,7 @@ export interface ElectronAPI {
     canceled: boolean;
     filePath?: string;
   }>;
+  showInFolder: (filePath: string) => Promise<void>;
   probeEnvironment: () => Promise<EnvironmentCapabilities>;
   toMediaUrl: (filePath: string) => string;
 

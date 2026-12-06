@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Download, Loader2, X } from 'lucide-react';
+import { CheckCircle2, Download, FolderOpen, Loader2, X } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import type { ExportPreset } from '../../types/ipc';
 
@@ -130,14 +130,24 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
           )}
 
           {donePath && (
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/40 text-emerald-200 flex items-start gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <div className="font-semibold">Video exported!</div>
-                <div className="text-[11px] opacity-80 break-all mt-0.5">
-                  {donePath}
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/40 text-emerald-200 space-y-2.5">
+              <div className="flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="font-semibold">Video exported!</div>
+                  <div className="text-[11px] opacity-80 break-all mt-0.5">
+                    {donePath}
+                  </div>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => window.manimora?.showInFolder(donePath)}
+                className="w-full py-1.5 px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-100 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                Open Folder (Windows Explorer)
+              </button>
             </div>
           )}
 

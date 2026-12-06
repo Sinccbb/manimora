@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -325,6 +325,12 @@ app.whenReady().then(() => {
     });
     if (res.canceled || !res.filePath) return { canceled: true };
     return { canceled: false, filePath: res.filePath };
+  });
+
+  ipcMain.handle('shell:show-in-folder', async (_event, filePath: string) => {
+    if (filePath) {
+      shell.showItemInFolder(path.resolve(filePath));
+    }
   });
 
   ipcMain.handle('env:probe', async () => {

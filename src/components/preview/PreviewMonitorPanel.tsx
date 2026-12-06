@@ -250,8 +250,8 @@ export const PreviewMonitorPanel: React.FC = () => {
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying]);
 
-  // Visible clips ordered bottom-to-top
-  const activeVisualClips = useMemo(() => {
+  // All visible-track clips ordered bottom-to-top (used to pre-mount <video> so there is zero decode blink)
+  const stageVisualClips = useMemo(() => {
     const result: TimelineClip[] = [];
     const orderedTracks = [...project.trackOrder].reverse();
     for (const tid of orderedTracks) {
@@ -260,16 +260,20 @@ export const PreviewMonitorPanel: React.FC = () => {
       for (const cid of track.clipIds) {
         const clip = project.clips[cid];
         if (!clip || clip.disabled) continue;
-        if (
-          playheadTime >= clip.startTime &&
-          playheadTime < clip.startTime + clip.duration
-        ) {
-          result.push(clip);
-        }
+        result.push(clip);
       }
     }
     return result;
-  }, [project, playheadTime]);
+  }, [project]);
+
+  // Active clips at playhead ordered bottom-to-top
+  const activeVisualClips = useMemo(() => {
+    return stageVisualClips.filter(
+      (clip) =>
+        playheadTime >= clip.startTime &&
+        playheadTime < clip.startTime + clip.duration
+    );
+  }, [stageVisualClips, playheadTime]);
 
   const activeAudioClips = useMemo(() => {
     const result: Array<{ clip: TimelineClip; trackMuted: boolean }> = [];
@@ -340,15 +344,26 @@ export const PreviewMonitorPanel: React.FC = () => {
     }
   };
 
-  // Sync video & Manim <video> elements
+  // Sync & pre-decode all video & Manim <video> elements (prevents frame-0 decode blink)
   useEffect(() => {
-    for (const clip of activeVisualClips) {
+    for (const clip of stageVisualClips) {
       if (clip.kind !== 'video' && clip.kind !== 'manim') continue;
       const el = videoRefs.current[clip.id];
       if (!el) continue;
-      syncMediaElement(el, clip, playheadTime, isPlaying, false);
+      const isActive =
+        playheadTime >= clip.startTime &&
+        playheadTime < clip.startTime + clip.duration;
+      if (isActive) {
+        syncMediaElement(el, clip, playheadTime, isPlaying, false);
+      } else {
+        if (!el.paused) el.pause();
+        const preloadTarget = Math.max(0, clip.sourceIn);
+        if (el.readyState >= 1 && !el.seeking && Math.abs(el.currentTime - preloadTarget) > 0.08) {
+          el.currentTime = preloadTarget;
+        }
+      }
     }
-  }, [activeVisualClips, playheadTime, isPlaying, project.tracks]);
+  }, [stageVisualClips, playheadTime, isPlaying, project.tracks]);
 
   // Sync standalone <audio> elements
   useEffect(() => {
@@ -595,14 +610,29 @@ export const PreviewMonitorPanel: React.FC = () => {
     }
   };
 
+  const allMorphTransitions = useMemo(() => {
+    return Object.values(project.transitions ?? {}).filter((tr) =>
+      Boolean(tr.renderedMorphPath)
+    );
+  }, [project.transitions]);
+
   useEffect(() => {
-    for (const tr of activeTransitions) {
-      if (!tr.renderedMorphPath) continue;
+    for (const tr of allMorphTransitions) {
       const el = morphVideoRefs.current[tr.id];
       if (!el) continue;
-      syncTransitionVideo(el, tr, playheadTime, isPlaying);
+      const isActive =
+        playheadTime >= tr.startTime &&
+        playheadTime <= tr.startTime + tr.duration;
+      if (isActive) {
+        syncTransitionVideo(el, tr, playheadTime, isPlaying);
+      } else {
+        if (!el.paused) el.pause();
+        if (el.readyState >= 1 && !el.seeking && Math.abs(el.currentTime) > 0.08) {
+          el.currentTime = 0;
+        }
+      }
     }
-  }, [activeTransitions, playheadTime, isPlaying]);
+  }, [allMorphTransitions, playheadTime, isPlaying]);
 
   const frameStep = 1 / (project.settings.fps || 30);
   const hasAnyClips = Object.keys(project.clips).length > 0;
@@ -860,16 +890,26 @@ export const PreviewMonitorPanel: React.FC = () => {
               if (e.target === e.currentTarget) selectClip(null);
             }}
           >
-            {activeVisualClips.length === 0 ? (
+            {activeVisualClips.length === 0 && (
               <div className="text-xs text-zinc-600 pointer-events-none">
                 No active clip at playhead
               </div>
-            ) : (
-              activeVisualClips.map((clip) => {
+            )}
+            {stageVisualClips.map((clip) => {
+                const isClipActive =
+                  playheadTime >= clip.startTime &&
+                  playheadTime < clip.startTime + clip.duration;
+                const isPreloadableVideo =
+                  clip.kind === 'video' ||
+                  (clip.kind === 'manim' && Boolean(clip.manim?.outputPath));
+                if (!isClipActive && !isPreloadableVideo) {
+                  return null;
+                }
+
                 const asset = clip.assetId
                   ? project.assets[clip.assetId]
                   : undefined;
-                const isSelected = clip.id === selectedClipId;
+                const isSelected = isClipActive && clip.id === selectedClipId;
                 const localTime = Math.max(0, playheadTime - clip.startTime);
                 const t = evaluateClipTransformAtTime(clip, localTime);
 
@@ -879,55 +919,67 @@ export const PreviewMonitorPanel: React.FC = () => {
                 let trTy = 0;
                 let trBlur = 0;
 
-                for (const tr of activeTransitions) {
-                  if (tr.leftClipId !== clip.id && tr.rightClipId !== clip.id) {
-                    continue;
-                  }
-                  const p = Math.min(
-                    1,
-                    Math.max(
-                      0,
-                      (playheadTime - tr.startTime) /
-                        Math.max(0.05, tr.duration)
-                    )
-                  );
-                  const isIncoming = tr.rightClipId === clip.id;
-
-                  if (tr.kind.startsWith('manim_')) {
-                    if (tr.renderedMorphPath) {
-                      trOpacity = 0;
-                    } else {
-                      trOpacity *= isIncoming ? p : 1 - p;
+                if (isClipActive) {
+                  for (const tr of activeTransitions) {
+                    if (tr.leftClipId !== clip.id && tr.rightClipId !== clip.id) {
+                      continue;
                     }
-                  } else if (tr.kind === 'fade' || tr.kind === 'dissolve') {
-                    trOpacity *= isIncoming ? p : 1 - p;
-                  } else if (tr.kind === 'blur_dissolve') {
-                    trOpacity *= isIncoming ? p : 1 - p;
-                    trBlur = Math.sin(p * Math.PI) * 10;
-                  } else if (tr.kind === 'zoom_in') {
-                    trOpacity *= isIncoming ? p : 1 - p;
-                    trScale *= isIncoming ? 0.75 + 0.25 * p : 1 + 0.35 * p;
-                  } else if (tr.kind === 'zoom_out') {
-                    trOpacity *= isIncoming ? p : 1 - p;
-                    trScale *= isIncoming ? 1.3 - 0.3 * p : 1 - 0.25 * p;
-                  } else if (tr.kind === 'slide_left') {
-                    trTx += isIncoming ? (1 - p) * 260 : -p * 260;
-                  } else if (tr.kind === 'slide_right') {
-                    trTx += isIncoming ? -(1 - p) * 260 : p * 260;
-                  } else if (tr.kind === 'slide_up') {
-                    trTy += isIncoming ? (1 - p) * 260 : -p * 260;
-                  } else if (tr.kind === 'slide_down') {
-                    trTy += isIncoming ? -(1 - p) * 260 : p * 260;
+                    const p = Math.min(
+                      1,
+                      Math.max(
+                        0,
+                        (playheadTime - tr.startTime) /
+                          Math.max(0.05, tr.duration)
+                      )
+                    );
+                    const isIncoming = tr.rightClipId === clip.id;
+
+                    if (tr.kind.startsWith('manim_')) {
+                      if (tr.renderedMorphPath) {
+                        const morphReady =
+                          (morphVideoRefs.current[tr.id]?.readyState ?? 0) >= 2;
+                        if (morphReady) {
+                          trOpacity = 0;
+                        }
+                      } else {
+                        trOpacity *= isIncoming ? p : 1 - p;
+                      }
+                    } else if (tr.kind === 'fade' || tr.kind === 'dissolve') {
+                      trOpacity *= isIncoming ? p : 1 - p;
+                    } else if (tr.kind === 'blur_dissolve') {
+                      trOpacity *= isIncoming ? p : 1 - p;
+                      trBlur = Math.sin(p * Math.PI) * 10;
+                    } else if (tr.kind === 'zoom_in') {
+                      trOpacity *= isIncoming ? p : 1 - p;
+                      trScale *= isIncoming ? 0.75 + 0.25 * p : 1 + 0.35 * p;
+                    } else if (tr.kind === 'zoom_out') {
+                      trOpacity *= isIncoming ? p : 1 - p;
+                      trScale *= isIncoming ? 1.3 - 0.3 * p : 1 - 0.25 * p;
+                    } else if (tr.kind === 'slide_left') {
+                      trTx += isIncoming ? (1 - p) * 260 : -p * 260;
+                    } else if (tr.kind === 'slide_right') {
+                      trTx += isIncoming ? -(1 - p) * 260 : p * 260;
+                    } else if (tr.kind === 'slide_up') {
+                      trTy += isIncoming ? (1 - p) * 260 : -p * 260;
+                    } else if (tr.kind === 'slide_down') {
+                      trTy += isIncoming ? -(1 - p) * 260 : p * 260;
+                    }
                   }
                 }
 
-                const transformStyle: React.CSSProperties = {
-                  transform: `translate(${t.x * displayScale + trTx}px, ${t.y * displayScale + trTy}px) scale(${t.scaleX * trScale}, ${t.scaleY * trScale}) rotate(${t.rotation}deg)`,
-                  transformOrigin: 'center center',
-                  opacity: t.opacity * trOpacity,
-                  filter:
-                    trBlur > 0.2 ? `blur(${trBlur.toFixed(1)}px)` : undefined,
-                };
+                const transformStyle: React.CSSProperties = isClipActive
+                  ? {
+                      transform: `translate(${t.x * displayScale + trTx}px, ${t.y * displayScale + trTy}px) scale(${t.scaleX * trScale}, ${t.scaleY * trScale}) rotate(${t.rotation}deg)`,
+                      transformOrigin: 'center center',
+                      opacity: t.opacity * trOpacity,
+                      filter:
+                        trBlur > 0.2 ? `blur(${trBlur.toFixed(1)}px)` : undefined,
+                    }
+                  : {
+                      visibility: 'hidden',
+                      opacity: 0,
+                      pointerEvents: 'none',
+                    };
 
                 const bounds =
                   clip.kind === 'text' && measuredTextBounds[clip.id]
@@ -1086,7 +1138,7 @@ export const PreviewMonitorPanel: React.FC = () => {
                     })() : null}
 
                     {/* Tight Content-Fitted Hitbox & Draft-Only Interactive Studio HUD */}
-                    {editingTextClipId !== clip.id && (() => {
+                    {isClipActive && editingTextClipId !== clip.id && (() => {
                       const isDraftHud = playbackQuality === 'draft';
                       const pid = clip.kind === 'manim' ? clip.manim?.presetId : undefined;
                       const mParams = clip.manim?.params ?? {};
@@ -1601,8 +1653,7 @@ export const PreviewMonitorPanel: React.FC = () => {
                     })()}
                   </div>
                 );
-              })
-            )}
+              })}
 
             {/* Magnetic Alignment Snap Guides */}
             {activeGuides.map((g, idx) =>
@@ -1625,8 +1676,9 @@ export const PreviewMonitorPanel: React.FC = () => {
               )
             )}
 
-            {/* Active Flash or Rendered Manim Morph Transition Overlays */}
+            {/* Active Flash Overlays */}
             {activeTransitions.map((tr) => {
+              if (tr.kind !== 'flash') return null;
               const p = Math.min(
                 1,
                 Math.max(
@@ -1634,47 +1686,63 @@ export const PreviewMonitorPanel: React.FC = () => {
                   (playheadTime - tr.startTime) / Math.max(0.05, tr.duration)
                 )
               );
-              if (tr.kind === 'flash') {
-                const flashAlpha = Math.sin(p * Math.PI) * 0.9;
-                return (
-                  <div
-                    key={tr.id}
-                    style={{ opacity: flashAlpha }}
-                    className="absolute inset-0 bg-white pointer-events-none z-40"
-                  />
-                );
-              }
-              if (tr.renderedMorphPath && window.manimora) {
-                return (
-                  <video
-                    key={`${tr.id}_${tr.renderedMorphPath}`}
-                    ref={(el) => {
-                      morphVideoRefs.current[tr.id] = el;
-                    }}
-                    src={window.manimora.toMediaUrl(tr.renderedMorphPath)}
-                    className="absolute inset-0 w-full h-full object-contain pointer-events-none z-40"
-                    preload="auto"
-                    muted
-                    playsInline
-                    onLoadedMetadata={(e) => {
-                      const st = useProjectStore.getState();
+              const flashAlpha = Math.sin(p * Math.PI) * 0.9;
+              return (
+                <div
+                  key={tr.id}
+                  style={{ opacity: flashAlpha }}
+                  className="absolute inset-0 bg-white pointer-events-none z-40"
+                />
+              );
+            })}
+
+            {/* Pre-mounted Rendered Manim Morph Videos (zero-blink playback) */}
+            {allMorphTransitions.map((tr) => {
+              if (!tr.renderedMorphPath || !window.manimora) return null;
+              const isTrActive =
+                playheadTime >= tr.startTime &&
+                playheadTime <= tr.startTime + tr.duration;
+              return (
+                <video
+                  key={`${tr.id}_${tr.renderedMorphPath}`}
+                  ref={(el) => {
+                    morphVideoRefs.current[tr.id] = el;
+                  }}
+                  src={window.manimora.toMediaUrl(tr.renderedMorphPath)}
+                  style={
+                    isTrActive
+                      ? undefined
+                      : { visibility: 'hidden', opacity: 0 }
+                  }
+                  className="absolute inset-0 w-full h-full object-contain pointer-events-none z-40"
+                  preload="auto"
+                  muted
+                  playsInline
+                  onLoadedMetadata={(e) => {
+                    const st = useProjectStore.getState();
+                    const active =
+                      st.playheadTime >= tr.startTime &&
+                      st.playheadTime <= tr.startTime + tr.duration;
+                    if (active) {
                       syncTransitionVideo(
                         e.currentTarget,
                         tr,
                         st.playheadTime,
                         st.isPlaying
                       );
-                    }}
-                    onCanPlay={(e) => {
-                      const st = useProjectStore.getState();
-                      if (st.isPlaying && e.currentTarget.paused) {
-                        e.currentTarget.play().catch(() => {});
-                      }
-                    }}
-                  />
-                );
-              }
-              return null;
+                    }
+                  }}
+                  onCanPlay={(e) => {
+                    const st = useProjectStore.getState();
+                    const active =
+                      st.playheadTime >= tr.startTime &&
+                      st.playheadTime <= tr.startTime + tr.duration;
+                    if (active && st.isPlaying && e.currentTarget.paused) {
+                      e.currentTarget.play().catch(() => {});
+                    }
+                  }}
+                />
+              );
             })}
 
             {/* Social Media Safe Zone Overlay (TikTok / IG Reels / YouTube Shorts) */}

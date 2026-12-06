@@ -27,6 +27,8 @@ const api: ElectronAPI = {
   getRecentProjects: () => ipcRenderer.invoke('project:get-recent'),
   chooseExportPathDialog: (defaultName: string) =>
     ipcRenderer.invoke('export:choose-path', defaultName),
+  showInFolder: (filePath: string) =>
+    ipcRenderer.invoke('shell:show-in-folder', filePath),
   probeEnvironment: () => ipcRenderer.invoke('env:probe'),
   toMediaUrl: (filePath: string) =>
     filePath.startsWith('stock/') || filePath.startsWith('audio/')

@@ -131,10 +131,11 @@ export async function exportProjectToMp4(
     const prepLabel = `vprep${i}`;
     const outLabel = `vout${i}`;
 
+    const speed = Math.max(0.25, Math.min(4, clip.speed || 1));
     const trimFilter =
       clip.kind === 'image'
         ? `setpts=PTS-STARTPTS+${clip.startTime.toFixed(3)}/TB`
-        : `trim=start=${clip.sourceIn.toFixed(3)}:duration=${clip.duration.toFixed(3)},setpts=PTS-STARTPTS+${clip.startTime.toFixed(3)}/TB`;
+        : `trim=start=${clip.sourceIn.toFixed(3)}:duration=${(clip.duration * speed).toFixed(3)},setpts=(PTS-STARTPTS)/${speed.toFixed(3)}+${clip.startTime.toFixed(3)}/TB`;
 
     const allTransitions = Object.values(project.transitions ?? {});
     const fadeFilters: string[] = [];
@@ -142,8 +143,38 @@ export async function exportProjectToMp4(
     let visibleEnd = clip.startTime + clip.duration;
     const ox = Math.round(clip.transform.x);
     const oy = Math.round(clip.transform.y);
-    let overlayX = `(W-w)/2+(${ox})`;
-    let overlayY = `(H-h)/2+(${oy})`;
+    const rotDeg = clip.transform.rotation || 0;
+    const rotRad = ((rotDeg * Math.PI) / 180).toFixed(6);
+
+    const buildKfTimeExpr = (
+      kfs: Array<{ time: number; value: number }> | undefined,
+      fallback: number
+    ): string => {
+      if (!kfs || kfs.length === 0) return fallback.toFixed(3);
+      const sorted = [...kfs].sort((a, b) => a.time - b.time);
+      if (sorted.length === 1) return sorted[0].value.toFixed(3);
+      let expr = sorted[sorted.length - 1].value.toFixed(3);
+      for (let k = sorted.length - 2; k >= 0; k--) {
+        const k1 = sorted[k];
+        const k2 = sorted[k + 1];
+        const t1 = (clip.startTime + k1.time).toFixed(3);
+        const t2 = (clip.startTime + k2.time).toFixed(3);
+        const span = Math.max(0.001, k2.time - k1.time).toFixed(3);
+        const dv = (k2.value - k1.value).toFixed(3);
+        const seg = `(${k1.value.toFixed(3)}+(${dv})*((t-${t1})/${span}))`;
+        if (k === 0) {
+          expr = `if(lt(t,${t1}),${k1.value.toFixed(3)},if(lt(t,${t2}),${seg},${expr}))`;
+        } else {
+          expr = `if(lt(t,${t2}),${seg},${expr})`;
+        }
+      }
+      return expr;
+    };
+
+    const oxExpr = buildKfTimeExpr(clip.keyframes?.x, ox);
+    const oyExpr = buildKfTimeExpr(clip.keyframes?.y, oy);
+    let overlayX = `(W-w)/2+(${oxExpr})`;
+    let overlayY = `(H-h)/2+(${oyExpr})`;
     const slideDist = Math.round(width * 0.35);
 
     for (const tr of allTransitions) {
@@ -155,13 +186,13 @@ export async function exportProjectToMp4(
         if (tr.renderedMorphPath) {
           visibleStart = Math.max(visibleStart, tr.startTime + tr.duration);
         } else if (tr.kind === 'slide_left') {
-          overlayX = `if(between(t,${trSt},${trEn}),(W-w)/2+(${ox})+((1-(t-${trSt})/${trDur})*${slideDist}),${overlayX})`;
+          overlayX = `if(between(t,${trSt},${trEn}),(W-w)/2+(${oxExpr})+((1-(t-${trSt})/${trDur})*${slideDist}),${overlayX})`;
         } else if (tr.kind === 'slide_right') {
-          overlayX = `if(between(t,${trSt},${trEn}),(W-w)/2+(${ox})-((1-(t-${trSt})/${trDur})*${slideDist}),${overlayX})`;
+          overlayX = `if(between(t,${trSt},${trEn}),(W-w)/2+(${oxExpr})-((1-(t-${trSt})/${trDur})*${slideDist}),${overlayX})`;
         } else if (tr.kind === 'slide_up') {
-          overlayY = `if(between(t,${trSt},${trEn}),(H-h)/2+(${oy})+((1-(t-${trSt})/${trDur})*${slideDist}),${overlayY})`;
+          overlayY = `if(between(t,${trSt},${trEn}),(H-h)/2+(${oyExpr})+((1-(t-${trSt})/${trDur})*${slideDist}),${overlayY})`;
         } else if (tr.kind === 'slide_down') {
-          overlayY = `if(between(t,${trSt},${trEn}),(H-h)/2+(${oy})-((1-(t-${trSt})/${trDur})*${slideDist}),${overlayY})`;
+          overlayY = `if(between(t,${trSt},${trEn}),(H-h)/2+(${oyExpr})-((1-(t-${trSt})/${trDur})*${slideDist}),${overlayY})`;
         } else {
           if (tr.kind === 'blur_dissolve') {
             fadeFilters.push(`boxblur=luma_radius=8:enable='between(t,${trSt},${trEn})'`);
@@ -173,13 +204,13 @@ export async function exportProjectToMp4(
         if (tr.renderedMorphPath) {
           visibleEnd = Math.min(visibleEnd, tr.startTime);
         } else if (tr.kind === 'slide_left') {
-          overlayX = `if(between(t,${trSt},${trEn}),(W-w)/2+(${ox})-(((t-${trSt})/${trDur})*${slideDist}),${overlayX})`;
+          overlayX = `if(between(t,${trSt},${trEn}),(W-w)/2+(${oxExpr})-(((t-${trSt})/${trDur})*${slideDist}),${overlayX})`;
         } else if (tr.kind === 'slide_right') {
-          overlayX = `if(between(t,${trSt},${trEn}),(W-w)/2+(${ox})+(((t-${trSt})/${trDur})*${slideDist}),${overlayX})`;
+          overlayX = `if(between(t,${trSt},${trEn}),(W-w)/2+(${oxExpr})+(((t-${trSt})/${trDur})*${slideDist}),${overlayX})`;
         } else if (tr.kind === 'slide_up') {
-          overlayY = `if(between(t,${trSt},${trEn}),(H-h)/2+(${oy})-(((t-${trSt})/${trDur})*${slideDist}),${overlayY})`;
+          overlayY = `if(between(t,${trSt},${trEn}),(H-h)/2+(${oyExpr})-(((t-${trSt})/${trDur})*${slideDist}),${overlayY})`;
         } else if (tr.kind === 'slide_down') {
-          overlayY = `if(between(t,${trSt},${trEn}),(H-h)/2+(${oy})+(((t-${trSt})/${trDur})*${slideDist}),${overlayY})`;
+          overlayY = `if(between(t,${trSt},${trEn}),(H-h)/2+(${oyExpr})+(((t-${trSt})/${trDur})*${slideDist}),${overlayY})`;
         } else {
           if (tr.kind === 'blur_dissolve') {
             fadeFilters.push(`boxblur=luma_radius=8:enable='between(t,${trSt},${trEn})'`);
@@ -189,9 +220,13 @@ export async function exportProjectToMp4(
       }
     }
     const fadeChain = fadeFilters.length > 0 ? `,${fadeFilters.join(',')}` : '';
+    const rotateChain =
+      Math.abs(rotDeg) > 0.05
+        ? `,rotate=${rotRad}:ow=rotw(${rotRad}):oh=roth(${rotRad}):c=none`
+        : '';
 
     filterParts.push(
-      `[${inputIdx}:v]${trimFilter},scale=${scaledW}:${scaledH}:force_original_aspect_ratio=decrease,format=rgba,colorchannelmixer=aa=${opacity.toFixed(2)}${fadeChain}[${prepLabel}]`
+      `[${inputIdx}:v]${trimFilter},scale=${scaledW}:${scaledH}:force_original_aspect_ratio=decrease,format=rgba${rotateChain},colorchannelmixer=aa=${opacity.toFixed(2)}${fadeChain}[${prepLabel}]`
     );
 
     const enableStart = visibleStart.toFixed(3);
