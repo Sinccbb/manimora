@@ -185,6 +185,9 @@ interface ProjectStoreState {
   ) => void;
   centerClipOnCanvas: (clipId?: string) => void;
   resetClipTransform: (clipId?: string) => void;
+  copiedStyle: { transform: TransformState; textOverlay?: Partial<TextOverlayConfig> } | null;
+  copyClipStyle: (clipId?: string) => void;
+  pasteClipStyle: (clipId?: string) => void;
   updateClipAudio: (clipId: string, patch: Partial<AudioState>) => void;
   updateClipTextOverlay: (
     clipId: string,
@@ -607,6 +610,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   selectedTrackId: null,
   snapGuideTime: null,
   clipboardClip: null,
+  copiedStyle: null,
   capabilities: null,
 
   setCapabilities: (capabilities) => set({ capabilities }),
@@ -2208,6 +2212,55 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
             [targetId]: {
               ...clip,
               transform: createDefaultTransform(),
+            },
+          },
+        };
+      });
+    }),
+
+  copyClipStyle: (explicitId) =>
+    set((s) => {
+      const targetId = explicitId ?? s.selectedClipId;
+      if (!targetId) return {};
+      const clip = s.project.clips[targetId];
+      if (!clip) return {};
+      return {
+        copiedStyle: {
+          transform: structuredClone(clip.transform),
+          textOverlay: clip.textOverlay ? structuredClone(clip.textOverlay) : undefined,
+        },
+      };
+    }),
+
+  pasteClipStyle: (explicitId) =>
+    set((s) => {
+      const targetId = explicitId ?? s.selectedClipId;
+      const style = s.copiedStyle;
+      if (!targetId || !style) return {};
+      return withHistory(s, (proj) => {
+        const clip = proj.clips[targetId];
+        if (!clip) return proj;
+        return {
+          ...proj,
+          clips: {
+            ...proj.clips,
+            [targetId]: {
+              ...clip,
+              transform: structuredClone(style.transform),
+              textOverlay:
+                clip.kind === 'text' && clip.textOverlay && style.textOverlay
+                  ? {
+                      ...clip.textOverlay,
+                      color: style.textOverlay.color ?? clip.textOverlay.color,
+                      fontSize: style.textOverlay.fontSize ?? clip.textOverlay.fontSize,
+                      fontWeight: style.textOverlay.fontWeight ?? clip.textOverlay.fontWeight,
+                      bgEnabled: style.textOverlay.bgEnabled ?? clip.textOverlay.bgEnabled,
+                      bgColor: style.textOverlay.bgColor ?? clip.textOverlay.bgColor,
+                      bgOpacity: style.textOverlay.bgOpacity ?? clip.textOverlay.bgOpacity,
+                      outlineEnabled:
+                        style.textOverlay.outlineEnabled ?? clip.textOverlay.outlineEnabled,
+                    }
+                  : clip.textOverlay,
             },
           },
         };

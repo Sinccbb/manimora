@@ -5,6 +5,7 @@ import { PreviewMonitorPanel } from './components/preview/PreviewMonitorPanel';
 import { InspectorPanel } from './components/inspector/InspectorPanel';
 import { TimelinePanel } from './components/timeline/TimelinePanel';
 import { useProjectStore } from './store/projectStore';
+import type { ProjectData } from './types/project';
 import { validateProjectData } from './utils/projectIO';
 
 export const App: React.FC = () => {
@@ -12,8 +13,13 @@ export const App: React.FC = () => {
   const [leftWidth, setLeftWidth] = useState(310);
   const [rightWidth, setRightWidth] = useState(330);
   const [verticalPreviewWidth, setVerticalPreviewWidth] = useState(440);
+  const [recoveryCandidate, setRecoveryCandidate] = useState<{
+    data: ProjectData;
+    updatedAt?: number;
+  } | null>(null);
 
   const setCapabilities = useProjectStore((s) => s.setCapabilities);
+  const loadProject = useProjectStore((s) => s.loadProject);
   const layoutMode = useProjectStore((s) => s.layoutMode);
   const width = useProjectStore((s) => s.project.settings.width);
   const height = useProjectStore((s) => s.project.settings.height);
@@ -24,7 +30,28 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     window.manimora?.probeEnvironment().then(setCapabilities).catch(() => {});
+    window.manimora
+      ?.loadAutosave()
+      .then((res) => {
+        if (res.exists && res.data && validateProjectData(res.data)) {
+          if (Object.keys(res.data.clips || {}).length > 0) {
+            setRecoveryCandidate({ data: res.data, updatedAt: res.updatedAt });
+          }
+        }
+      })
+      .catch(() => {});
   }, [setCapabilities]);
+
+  // Periodic background Auto-Save every 30s when there are unsaved changes
+  useEffect(() => {
+    const id = setInterval(() => {
+      const st = useProjectStore.getState();
+      if (st.dirty && Object.keys(st.project.clips).length > 0) {
+        window.manimora?.autosaveProject(st.project).catch(() => {});
+      }
+    }, 30_000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -156,6 +183,40 @@ export const App: React.FC = () => {
   return (
     <div className="h-screen w-screen flex flex-col bg-zinc-950 text-zinc-100 overflow-hidden">
       <TopBar />
+
+      {recoveryCandidate && (
+        <div className="px-3 py-1.5 bg-amber-500/15 border-b border-amber-500/40 flex items-center justify-between text-xs text-amber-200 shrink-0">
+          <span>
+            Unsaved auto-saved session found
+            {recoveryCandidate.updatedAt
+              ? ` (${new Date(recoveryCandidate.updatedAt).toLocaleTimeString()})`
+              : ''}
+            . Restore your previous work?
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                loadProject(recoveryCandidate.data, null);
+                setRecoveryCandidate(null);
+              }}
+              className="px-2.5 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold"
+            >
+              Restore Session
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                window.manimora?.clearAutosave().catch(() => {});
+                setRecoveryCandidate(null);
+              }}
+              className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {isVerticalLayout ? (
         /* Filmora Vertical Docking Mode: Left/Center (Media + Inspector + Timeline) | Right Full-Height Preview */

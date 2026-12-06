@@ -140,24 +140,51 @@ export async function exportProjectToMp4(
     const fadeFilters: string[] = [];
     let visibleStart = clip.startTime;
     let visibleEnd = clip.startTime + clip.duration;
+    const ox = Math.round(clip.transform.x);
+    const oy = Math.round(clip.transform.y);
+    let overlayX = `(W-w)/2+(${ox})`;
+    let overlayY = `(H-h)/2+(${oy})`;
+    const slideDist = Math.round(width * 0.35);
 
     for (const tr of allTransitions) {
+      const trSt = tr.startTime.toFixed(3);
+      const trEn = (tr.startTime + tr.duration).toFixed(3);
+      const trDur = Math.max(0.05, tr.duration).toFixed(3);
+
       if (tr.rightClipId === clip.id) {
         if (tr.renderedMorphPath) {
           visibleStart = Math.max(visibleStart, tr.startTime + tr.duration);
+        } else if (tr.kind === 'slide_left') {
+          overlayX = `if(between(t,${trSt},${trEn}),(W-w)/2+(${ox})+((1-(t-${trSt})/${trDur})*${slideDist}),${overlayX})`;
+        } else if (tr.kind === 'slide_right') {
+          overlayX = `if(between(t,${trSt},${trEn}),(W-w)/2+(${ox})-((1-(t-${trSt})/${trDur})*${slideDist}),${overlayX})`;
+        } else if (tr.kind === 'slide_up') {
+          overlayY = `if(between(t,${trSt},${trEn}),(H-h)/2+(${oy})+((1-(t-${trSt})/${trDur})*${slideDist}),${overlayY})`;
+        } else if (tr.kind === 'slide_down') {
+          overlayY = `if(between(t,${trSt},${trEn}),(H-h)/2+(${oy})-((1-(t-${trSt})/${trDur})*${slideDist}),${overlayY})`;
         } else {
-          fadeFilters.push(
-            `fade=t=in:st=${tr.startTime.toFixed(3)}:d=${tr.duration.toFixed(3)}:alpha=1`
-          );
+          if (tr.kind === 'blur_dissolve') {
+            fadeFilters.push(`boxblur=luma_radius=8:enable='between(t,${trSt},${trEn})'`);
+          }
+          fadeFilters.push(`fade=t=in:st=${trSt}:d=${trDur}:alpha=1`);
         }
       }
       if (tr.leftClipId === clip.id) {
         if (tr.renderedMorphPath) {
           visibleEnd = Math.min(visibleEnd, tr.startTime);
+        } else if (tr.kind === 'slide_left') {
+          overlayX = `if(between(t,${trSt},${trEn}),(W-w)/2+(${ox})-(((t-${trSt})/${trDur})*${slideDist}),${overlayX})`;
+        } else if (tr.kind === 'slide_right') {
+          overlayX = `if(between(t,${trSt},${trEn}),(W-w)/2+(${ox})+(((t-${trSt})/${trDur})*${slideDist}),${overlayX})`;
+        } else if (tr.kind === 'slide_up') {
+          overlayY = `if(between(t,${trSt},${trEn}),(H-h)/2+(${oy})-(((t-${trSt})/${trDur})*${slideDist}),${overlayY})`;
+        } else if (tr.kind === 'slide_down') {
+          overlayY = `if(between(t,${trSt},${trEn}),(H-h)/2+(${oy})+(((t-${trSt})/${trDur})*${slideDist}),${overlayY})`;
         } else {
-          fadeFilters.push(
-            `fade=t=out:st=${tr.startTime.toFixed(3)}:d=${tr.duration.toFixed(3)}:alpha=1`
-          );
+          if (tr.kind === 'blur_dissolve') {
+            fadeFilters.push(`boxblur=luma_radius=8:enable='between(t,${trSt},${trEn})'`);
+          }
+          fadeFilters.push(`fade=t=out:st=${trSt}:d=${trDur}:alpha=1`);
         }
       }
     }
@@ -169,11 +196,9 @@ export async function exportProjectToMp4(
 
     const enableStart = visibleStart.toFixed(3);
     const endTime = Math.max(visibleStart, visibleEnd).toFixed(3);
-    const ox = Math.round(clip.transform.x);
-    const oy = Math.round(clip.transform.y);
 
     filterParts.push(
-      `[${lastVideoLabel}][${prepLabel}]overlay=x=(W-w)/2+(${ox}):y=(H-h)/2+(${oy}):enable='between(t,${enableStart},${endTime})':eof_action=pass[${outLabel}]`
+      `[${lastVideoLabel}][${prepLabel}]overlay=x='${overlayX}':y='${overlayY}':enable='between(t,${enableStart},${endTime})':eof_action=pass[${outLabel}]`
     );
 
     lastVideoLabel = outLabel;
@@ -236,9 +261,21 @@ export async function exportProjectToMp4(
     const aLabel = `aprep${i}`;
     const delayMs = Math.max(0, Math.round(clip.startTime * 1000));
     const vol = Math.max(0, Math.min(2, clip.audio.volume));
+    const fadeIn = Math.max(0, Math.min(clip.duration / 2, clip.audio.fadeIn || 0));
+    const fadeOut = Math.max(0, Math.min(clip.duration / 2, clip.audio.fadeOut || 0));
+    const afadeParts: string[] = [];
+    if (fadeIn > 0.02) {
+      afadeParts.push(`afade=t=in:st=0:d=${fadeIn.toFixed(3)}`);
+    }
+    if (fadeOut > 0.02) {
+      afadeParts.push(
+        `afade=t=out:st=${Math.max(0, clip.duration - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}`
+      );
+    }
+    const afadeChain = afadeParts.length > 0 ? `,${afadeParts.join(',')}` : '';
 
     filterParts.push(
-      `[${inputIdx}:a]atrim=start=${clip.sourceIn.toFixed(3)}:duration=${clip.duration.toFixed(3)},asetpts=PTS-STARTPTS,volume=${vol.toFixed(2)},adelay=${delayMs}|${delayMs}[${aLabel}]`
+      `[${inputIdx}:a]atrim=start=${clip.sourceIn.toFixed(3)}:duration=${clip.duration.toFixed(3)},asetpts=PTS-STARTPTS,volume=${vol.toFixed(2)}${afadeChain},adelay=${delayMs}|${delayMs}[${aLabel}]`
     );
     audioLabels.push(`[${aLabel}]`);
     inputIdx++;

@@ -119,6 +119,58 @@ app.whenReady().then(() => {
     return { canceled: false, assets, errors };
   });
 
+  const getAutosavePath = () => path.join(app.getPath('userData'), 'autosave.manimora');
+  const getRecentPath = () => path.join(app.getPath('userData'), 'recent-projects.json');
+
+  const recordRecentProject = async (filePath: string, name: string) => {
+    try {
+      let list: Array<{ filePath: string; name: string; updatedAt: number }> = [];
+      try {
+        const raw = await fs.readFile(getRecentPath(), 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        // first time
+      }
+      const filtered = list.filter((item) => item.filePath !== filePath);
+      filtered.unshift({ filePath, name: name || path.basename(filePath), updatedAt: Date.now() });
+      await fs.writeFile(getRecentPath(), JSON.stringify(filtered.slice(0, 8), null, 2), 'utf-8');
+    } catch {
+      // ignore non-critical recent list error
+    }
+  };
+
+  const recoverMissingManimCaches = async (data: ProjectData) => {
+    if (data && data.clips && typeof data.clips === 'object') {
+      for (const clip of Object.values(data.clips)) {
+        if (clip?.manim?.outputPath) {
+          try {
+            await fs.access(clip.manim.outputPath);
+          } catch {
+            clip.manim.outputPath = undefined;
+            clip.manim.renderStatus = 'idle';
+          }
+        } else if (clip?.manim && clip.manim.renderStatus === 'rendering') {
+          clip.manim.renderStatus = 'idle';
+        }
+      }
+    }
+    if (data && data.transitions && typeof data.transitions === 'object') {
+      for (const tr of Object.values(data.transitions)) {
+        if (tr?.renderedMorphPath) {
+          try {
+            await fs.access(tr.renderedMorphPath);
+          } catch {
+            tr.renderedMorphPath = undefined;
+            tr.morphStatus = 'idle';
+          }
+        } else if (tr?.morphStatus === 'rendering') {
+          tr.morphStatus = 'idle';
+        }
+      }
+    }
+  };
+
   ipcMain.handle(
     'project:save',
     async (
@@ -152,17 +204,19 @@ app.whenReady().then(() => {
           }
         }
 
+        const savedName =
+          !payload.data.settings.name ||
+          payload.data.settings.name === 'Untitled Project'
+            ? path
+                .basename(targetPath)
+                .replace(/\.(manimora\.json|manimora|json)$/i, '')
+            : payload.data.settings.name;
+
         const savedData: ProjectData = {
           ...payload.data,
           settings: {
             ...payload.data.settings,
-            name:
-              !payload.data.settings.name ||
-              payload.data.settings.name === 'Untitled Project'
-                ? path
-                    .basename(targetPath)
-                    .replace(/\.(manimora\.json|manimora|json)$/i, '')
-                : payload.data.settings.name,
+            name: savedName,
           },
         };
 
@@ -171,6 +225,8 @@ app.whenReady().then(() => {
           JSON.stringify(savedData, null, 2),
           'utf-8'
         );
+        await recordRecentProject(targetPath, savedName);
+        await fs.rm(getAutosavePath(), { force: true }).catch(() => {});
         return { canceled: false, filePath: targetPath };
       } catch (err) {
         return {
@@ -200,43 +256,64 @@ app.whenReady().then(() => {
       const filePath = res.filePaths[0];
       const raw = await fs.readFile(filePath, 'utf-8');
       const data = JSON.parse(raw) as ProjectData;
-
-      // Verify cached Manim outputs still exist on disk; mark missing ones idle for auto-recovery
-      if (data && data.clips && typeof data.clips === 'object') {
-        for (const clip of Object.values(data.clips)) {
-          if (clip?.manim?.outputPath) {
-            try {
-              await fs.access(clip.manim.outputPath);
-            } catch {
-              clip.manim.outputPath = undefined;
-              clip.manim.renderStatus = 'idle';
-            }
-          } else if (clip?.manim && clip.manim.renderStatus === 'rendering') {
-            clip.manim.renderStatus = 'idle';
-          }
-        }
-      }
-      if (data && data.transitions && typeof data.transitions === 'object') {
-        for (const tr of Object.values(data.transitions)) {
-          if (tr?.renderedMorphPath) {
-            try {
-              await fs.access(tr.renderedMorphPath);
-            } catch {
-              tr.renderedMorphPath = undefined;
-              tr.morphStatus = 'idle';
-            }
-          } else if (tr?.morphStatus === 'rendering') {
-            tr.morphStatus = 'idle';
-          }
-        }
-      }
-
+      await recoverMissingManimCaches(data);
+      await recordRecentProject(filePath, data?.settings?.name || path.basename(filePath));
       return { canceled: false, filePath, data };
     } catch (err) {
       return {
         canceled: false,
         error: err instanceof Error ? err.message : 'Failed to open project',
       };
+    }
+  });
+
+  ipcMain.handle('project:open-path', async (_event, filePath: string) => {
+    try {
+      const raw = await fs.readFile(filePath, 'utf-8');
+      const data = JSON.parse(raw) as ProjectData;
+      await recoverMissingManimCaches(data);
+      await recordRecentProject(filePath, data?.settings?.name || path.basename(filePath));
+      return { canceled: false, filePath, data };
+    } catch (err) {
+      return {
+        canceled: false,
+        error: err instanceof Error ? err.message : 'Failed to open project',
+      };
+    }
+  });
+
+  ipcMain.handle('project:autosave', async (_event, data: ProjectData) => {
+    try {
+      await fs.writeFile(getAutosavePath(), JSON.stringify(data), 'utf-8');
+    } catch {
+      // ignore autosave write errors
+    }
+  });
+
+  ipcMain.handle('project:load-autosave', async () => {
+    try {
+      const p = getAutosavePath();
+      const stat = await fs.stat(p);
+      const raw = await fs.readFile(p, 'utf-8');
+      const data = JSON.parse(raw) as ProjectData;
+      await recoverMissingManimCaches(data);
+      return { exists: true, data, updatedAt: stat.mtimeMs };
+    } catch {
+      return { exists: false };
+    }
+  });
+
+  ipcMain.handle('project:clear-autosave', async () => {
+    await fs.rm(getAutosavePath(), { force: true }).catch(() => {});
+  });
+
+  ipcMain.handle('project:get-recent', async () => {
+    try {
+      const raw = await fs.readFile(getRecentPath(), 'utf-8');
+      const list = JSON.parse(raw);
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
     }
   });
 

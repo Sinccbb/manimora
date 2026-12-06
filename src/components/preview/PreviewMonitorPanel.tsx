@@ -17,6 +17,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
+import type { RecentProjectEntry } from '../../types/ipc';
 import type {
   ContentBounds,
   EquationStep,
@@ -24,6 +25,7 @@ import type {
   TimelineClip,
   TimelineTransition,
 } from '../../types/project';
+import { validateProjectData } from '../../utils/projectIO';
 import {
   evaluateClipTransformAtTime,
   evaluateClipVolumeAtTime,
@@ -169,6 +171,7 @@ export const PreviewMonitorPanel: React.FC = () => {
   const updateClipTextOverlay = useProjectStore((s) => s.updateClipTextOverlay);
   const updateManimConfig = useProjectStore((s) => s.updateManimConfig);
   const addManimClipFromPreset = useProjectStore((s) => s.addManimClipFromPreset);
+  const loadProject = useProjectStore((s) => s.loadProject);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
@@ -181,10 +184,18 @@ export const PreviewMonitorPanel: React.FC = () => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showSafeZone, setShowSafeZone] = useState(false);
   const [quickEqStepIdx, setQuickEqStepIdx] = useState(0);
+  const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>([]);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 0,
     height: 0,
   });
+
+  useEffect(() => {
+    window.manimora
+      ?.getRecentProjects()
+      .then(setRecentProjects)
+      .catch(() => {});
+  }, [project.settings.name]);
 
   useEffect(() => {
     const el = stageRef.current;
@@ -308,7 +319,17 @@ export const PreviewMonitorPanel: React.FC = () => {
       const muted = Boolean(track?.muted || clip.audio.muted);
       el.muted = muted;
       if (!muted) {
-        el.volume = Math.min(1, evaluateClipVolumeAtTime(clip, localTime));
+        let vol = evaluateClipVolumeAtTime(clip, localTime);
+        const fadeIn = Math.max(0, clip.audio.fadeIn || 0);
+        const fadeOut = Math.max(0, clip.audio.fadeOut || 0);
+        if (fadeIn > 0.02 && localTime < fadeIn) {
+          vol *= localTime / fadeIn;
+        }
+        const remaining = clip.duration - localTime;
+        if (fadeOut > 0.02 && remaining < fadeOut) {
+          vol *= Math.max(0, remaining / fadeOut);
+        }
+        el.volume = Math.min(1, Math.max(0, vol));
       }
     }
 
@@ -798,6 +819,33 @@ export const PreviewMonitorPanel: React.FC = () => {
                 </button>
               ))}
             </div>
+            {recentProjects.length > 0 && (
+              <div className="pt-3 border-t border-zinc-800 text-left space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Recent Projects (.manimora)
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {recentProjects.slice(0, 4).map((rp) => (
+                    <button
+                      key={rp.filePath}
+                      type="button"
+                      onClick={async () => {
+                        const res = await window.manimora?.openProjectByPath(rp.filePath);
+                        if (res && !res.canceled && res.data && validateProjectData(res.data)) {
+                          loadProject(res.data, res.filePath ?? rp.filePath);
+                        } else if (res?.error) {
+                          alert(`Could not open ${rp.name}: ${res.error}`);
+                        }
+                      }}
+                      title={rp.filePath}
+                      className="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 hover:border-teal-500/50 text-[11px] text-zinc-200 truncate max-w-[200px]"
+                    >
+                      {rp.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div

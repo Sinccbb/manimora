@@ -18,6 +18,13 @@ const api: ElectronAPI = {
     saveAs?: boolean
   ) => ipcRenderer.invoke('project:save', { data, currentPath, saveAs }),
   openProjectDialog: () => ipcRenderer.invoke('project:open'),
+  openProjectByPath: (filePath: string) =>
+    ipcRenderer.invoke('project:open-path', filePath),
+  autosaveProject: (data: ProjectData) =>
+    ipcRenderer.invoke('project:autosave', data),
+  loadAutosave: () => ipcRenderer.invoke('project:load-autosave'),
+  clearAutosave: () => ipcRenderer.invoke('project:clear-autosave'),
+  getRecentProjects: () => ipcRenderer.invoke('project:get-recent'),
   chooseExportPathDialog: (defaultName: string) =>
     ipcRenderer.invoke('export:choose-path', defaultName),
   probeEnvironment: () => ipcRenderer.invoke('env:probe'),

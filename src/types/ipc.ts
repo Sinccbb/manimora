@@ -115,6 +115,18 @@ export interface ExportResult {
   error?: string;
 }
 
+export interface RecentProjectEntry {
+  filePath: string;
+  name: string;
+  updatedAt: number;
+}
+
+export interface AutosaveLoadResult {
+  exists: boolean;
+  data?: ProjectData;
+  updatedAt?: number;
+}
+
 export interface ElectronAPI {
   openMediaDialog: () => Promise<OpenMediaResult>;
   saveProjectDialog: (
@@ -123,6 +135,11 @@ export interface ElectronAPI {
     saveAs?: boolean
   ) => Promise<SaveProjectResult>;
   openProjectDialog: () => Promise<LoadProjectResult>;
+  openProjectByPath: (filePath: string) => Promise<LoadProjectResult>;
+  autosaveProject: (data: ProjectData) => Promise<void>;
+  loadAutosave: () => Promise<AutosaveLoadResult>;
+  clearAutosave: () => Promise<void>;
+  getRecentProjects: () => Promise<RecentProjectEntry[]>;
   chooseExportPathDialog: (defaultName: string) => Promise<{
     canceled: boolean;
     filePath?: string;

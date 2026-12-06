@@ -102,6 +102,9 @@ export const InspectorPanel: React.FC = () => {
   const updateClipTransform = useProjectStore((s) => s.updateClipTransform);
   const centerClipOnCanvas = useProjectStore((s) => s.centerClipOnCanvas);
   const resetClipTransform = useProjectStore((s) => s.resetClipTransform);
+  const copiedStyle = useProjectStore((s) => s.copiedStyle);
+  const copyClipStyle = useProjectStore((s) => s.copyClipStyle);
+  const pasteClipStyle = useProjectStore((s) => s.pasteClipStyle);
   const updateClipAudio = useProjectStore((s) => s.updateClipAudio);
   const updateClipTextOverlay = useProjectStore((s) => s.updateClipTextOverlay);
   const updateManimConfig = useProjectStore((s) => s.updateManimConfig);
@@ -1432,6 +1435,24 @@ export const InspectorPanel: React.FC = () => {
                 className="py-1.5 px-2.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]"
               >
                 Reset
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => copyClipStyle(selectedClipId)}
+                className="flex-1 py-1 px-2 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-[11px]"
+              >
+                Copy Style
+              </button>
+              <button
+                type="button"
+                disabled={!copiedStyle}
+                onClick={() => pasteClipStyle(selectedClipId)}
+                className="flex-1 py-1 px-2 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 text-[11px] disabled:opacity-40"
+              >
+                Paste Style
               </button>
             </div>
 

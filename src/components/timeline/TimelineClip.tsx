@@ -460,6 +460,44 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
         <span className="text-[11px] font-medium truncate">{clip.name}</span>
       </div>
 
+      {/* Audio Waveform & Fade Envelope Overlay */}
+      {clip.kind === 'audio' && (() => {
+        const barCount = Math.max(8, Math.min(80, Math.floor(width / 5)));
+        let seed = 0;
+        for (let i = 0; i < clip.id.length; i++) {
+          seed = (seed * 31 + clip.id.charCodeAt(i)) % 10007;
+        }
+        const fadeInPct = Math.min(50, ((clip.audio.fadeIn || 0) / Math.max(0.1, clip.duration)) * 100);
+        const fadeOutPct = Math.min(50, ((clip.audio.fadeOut || 0) / Math.max(0.1, clip.duration)) * 100);
+        return (
+          <div className="absolute inset-0 pointer-events-none flex items-end gap-[2px] px-2 pb-1 overflow-hidden opacity-55">
+            {Array.from({ length: barCount }).map((_, idx) => {
+              const pseudo = Math.abs(Math.sin((idx + 1) * 1.73 + seed) * Math.cos(idx * 0.41));
+              const hPct = 18 + Math.round(pseudo * 72);
+              return (
+                <div
+                  key={idx}
+                  style={{ height: `${hPct}%` }}
+                  className="flex-1 bg-amber-300/75 rounded-t-[1px]"
+                />
+              );
+            })}
+            {fadeInPct > 1 && (
+              <div
+                style={{ width: `${fadeInPct}%` }}
+                className="absolute left-0 top-0 bottom-0 bg-gradient-to-r from-black/60 to-transparent"
+              />
+            )}
+            {fadeOutPct > 1 && (
+              <div
+                style={{ width: `${fadeOutPct}%` }}
+                className="absolute right-0 top-0 bottom-0 bg-gradient-to-l from-black/60 to-transparent"
+              />
+            )}
+          </div>
+        );
+      })()}
+
       {/* 3-Part In | Hold | Out Phase Overlay for Manim Presets */}
       {hasThreePhaseTiming && (
         <div className="absolute inset-0 pointer-events-none flex overflow-hidden rounded">
