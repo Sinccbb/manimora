@@ -3,13 +3,16 @@ import {
   Flag,
   Magnet,
   Maximize2,
+  Mic,
   Plus,
   Scissors,
+  Square,
   Trash2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
+import { createId } from '../../utils/projectIO';
 import { clamp } from '../../utils/time';
 import { TimeRuler } from './TimeRuler';
 import {
@@ -29,6 +32,11 @@ export const TimelinePanel: React.FC = () => {
     clipId: string;
     value: string;
   } | null>(null);
+  const [recordingVO, setRecordingVO] = useState(false);
+  const mediaRecRef = useRef<MediaRecorder | null>(null);
+  const voChunksRef = useRef<Blob[]>([]);
+  const voStartTimeRef = useRef(0);
+  const voStartedAtMsRef = useRef(0);
 
   const project = useProjectStore((s) => s.project);
   const playheadTime = useProjectStore((s) => s.playheadTime);
@@ -52,6 +60,61 @@ export const TimelinePanel: React.FC = () => {
   const addOrToggleMarkerAtPlayhead = useProjectStore(
     (s) => s.addOrToggleMarkerAtPlayhead
   );
+  const addAssets = useProjectStore((s) => s.addAssets);
+  const addClipFromAsset = useProjectStore((s) => s.addClipFromAsset);
+  const setIsPlaying = useProjectStore((s) => s.setIsPlaying);
+
+  const handleToggleVoiceover = async () => {
+    if (recordingVO) {
+      mediaRecRef.current?.stop();
+      setIsPlaying(false);
+      setRecordingVO(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || !window.manimora) {
+      alert('Microphone recording is not available on this device.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+      voChunksRef.current = [];
+      voStartTimeRef.current = playheadTime;
+      voStartedAtMsRef.current = Date.now();
+      rec.ondataavailable = (ev) => {
+        if (ev.data.size > 0) voChunksRef.current.push(ev.data);
+      };
+      rec.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(voChunksRef.current, { type: 'audio/webm' });
+        const buf = new Uint8Array(await blob.arrayBuffer());
+        const durSec = Math.max(0.5, (Date.now() - voStartedAtMsRef.current) / 1000);
+        const saved = await window.manimora.saveVoiceover(buf, durSec);
+        const assetId = createId('vo');
+        addAssets([
+          {
+            id: assetId,
+            name: `Voiceover ${new Date().toLocaleTimeString()}`,
+            filePath: saved.filePath,
+            kind: 'audio',
+            duration: saved.duration,
+            hasAudio: true,
+          },
+        ]);
+        addClipFromAsset(assetId, 'track_a1', voStartTimeRef.current);
+      };
+      mediaRecRef.current = rec;
+      rec.start();
+      setRecordingVO(true);
+      setIsPlaying(true);
+    } catch (err) {
+      alert(
+        `Could not start microphone: ${
+          err instanceof Error ? err.message : 'Permission denied'
+        }`
+      );
+    }
+  };
 
   const handleZoomToFit = () => {
     const el = scrollRef.current;
@@ -126,6 +189,27 @@ export const TimelinePanel: React.FC = () => {
           >
             <Flag className="w-3.5 h-3.5" />
             Marker
+          </button>
+
+          <button
+            onClick={handleToggleVoiceover}
+            title={
+              recordingVO
+                ? 'Stop Recording Voiceover'
+                : 'Record Voiceover directly onto A1 Audio Track'
+            }
+            className={`px-2 py-1 rounded text-xs flex items-center gap-1.5 border shrink-0 transition-colors ${
+              recordingVO
+                ? 'bg-rose-500/20 border-rose-500/60 text-rose-300 animate-pulse'
+                : 'border-transparent text-zinc-300 hover:bg-zinc-800'
+            }`}
+          >
+            {recordingVO ? (
+              <Square className="w-3 h-3 fill-current" />
+            ) : (
+              <Mic className="w-3.5 h-3.5 text-rose-400" />
+            )}
+            {recordingVO ? 'Stop VO' : 'Record VO'}
           </button>
 
           <div className="h-4 w-px bg-zinc-800 mx-1 shrink-0" />

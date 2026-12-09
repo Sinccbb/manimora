@@ -29,6 +29,8 @@ const api: ElectronAPI = {
     ipcRenderer.invoke('export:choose-path', defaultName),
   showInFolder: (filePath: string) =>
     ipcRenderer.invoke('shell:show-in-folder', filePath),
+  saveVoiceover: (data: Uint8Array, durationSec: number) =>
+    ipcRenderer.invoke('voiceover:save', { data, durationSec }),
   probeEnvironment: () => ipcRenderer.invoke('env:probe'),
   toMediaUrl: (filePath: string) =>
     filePath.startsWith('stock/') || filePath.startsWith('audio/')

@@ -12,7 +12,10 @@ import {
 import { useProjectStore } from '../../store/projectStore';
 import type { RecentProjectEntry } from '../../types/ipc';
 import type { ProjectData } from '../../types/project';
-import { validateProjectData } from '../../utils/projectIO';
+import {
+  createStarterTemplateProject,
+  validateProjectData,
+} from '../../utils/projectIO';
 
 interface StartScreenProps {
   recoveryCandidate: { data: ProjectData; updatedAt?: number } | null;
@@ -307,6 +310,58 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                 ))}
               </div>
             )}
+          </div>
+
+          {/* 5. Starter Templates */}
+          <div className="space-y-3 pt-2">
+            <div className="text-xs font-semibold text-zinc-300">
+              Starter Templates
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const data = createStarterTemplateProject('tiktok_math');
+                  loadProject(data, null);
+                  onEnterEditor();
+                }}
+                className="p-4 rounded-xl bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 hover:border-teal-500/60 text-left transition-colors space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-zinc-100">
+                    TikTok Math Hook (9:16)
+                  </span>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-teal-500/20 text-teal-300 font-medium">
+                    Algebra
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-400">
+                  Background grid + 2-step Equation Morph + Whoosh SFX on A1.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const data = createStarterTemplateProject('calculus_plot');
+                  loadProject(data, null);
+                  onEnterEditor();
+                }}
+                className="p-4 rounded-xl bg-zinc-900 hover:bg-zinc-800/90 border border-zinc-800 hover:border-sky-500/60 text-left transition-colors space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-zinc-100">
+                    Calculus Curve &amp; Integral (3:4)
+                  </span>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-medium">
+                    Calculus
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-400">
+                  Function plotter with shaded integral area and moving tangent line.
+                </p>
+              </button>
+            </div>
           </div>
         </div>
       </main>

@@ -333,6 +333,17 @@ app.whenReady().then(() => {
     }
   });
 
+  ipcMain.handle(
+    'voiceover:save',
+    async (_event, payload: { data: Uint8Array; durationSec: number }) => {
+      const voDir = path.join(app.getPath('userData'), 'manimora-voiceovers');
+      await fs.mkdir(voDir, { recursive: true });
+      const filePath = path.join(voDir, `voiceover_${Date.now()}.webm`);
+      await fs.writeFile(filePath, Buffer.from(payload.data));
+      return { filePath, duration: Math.max(0.5, payload.durationSec || 1) };
+    }
+  );
+
   ipcMain.handle('env:probe', async () => {
     return probeEnvironment();
   });

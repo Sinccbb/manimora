@@ -145,6 +145,10 @@ export interface ElectronAPI {
     filePath?: string;
   }>;
   showInFolder: (filePath: string) => Promise<void>;
+  saveVoiceover: (
+    data: Uint8Array,
+    durationSec: number
+  ) => Promise<{ filePath: string; duration: number }>;
   probeEnvironment: () => Promise<EnvironmentCapabilities>;
   toMediaUrl: (filePath: string) => string;
 

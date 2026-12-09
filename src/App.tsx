@@ -194,7 +194,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="h-screen w-screen flex flex-col bg-zinc-950 text-zinc-100 overflow-hidden">
-      <TopBar />
+      <TopBar onGoHome={() => setShowStartScreen(true)} />
 
       {recoveryCandidate && (
         <div className="px-3 py-1.5 bg-amber-500/15 border-b border-amber-500/40 flex items-center justify-between text-xs text-amber-200 shrink-0">

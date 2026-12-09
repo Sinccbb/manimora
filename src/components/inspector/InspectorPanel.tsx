@@ -105,6 +105,9 @@ export const InspectorPanel: React.FC = () => {
   const copiedStyle = useProjectStore((s) => s.copiedStyle);
   const copyClipStyle = useProjectStore((s) => s.copyClipStyle);
   const pasteClipStyle = useProjectStore((s) => s.pasteClipStyle);
+  const applyClipAnimationPreset = useProjectStore(
+    (s) => s.applyClipAnimationPreset
+  );
   const updateClipAudio = useProjectStore((s) => s.updateClipAudio);
   const updateClipTextOverlay = useProjectStore((s) => s.updateClipTextOverlay);
   const updateManimConfig = useProjectStore((s) => s.updateManimConfig);
@@ -1454,6 +1457,35 @@ export const InspectorPanel: React.FC = () => {
               >
                 Paste Style
               </button>
+            </div>
+
+            {/* 1-Click Animation Presets (Pop In, Fade, Slide Up, Pulse) */}
+            <div className="space-y-1 pt-1 border-t border-zinc-800">
+              <span className="text-[10px] text-zinc-400">Quick Motion Presets</span>
+              <div className="grid grid-cols-5 gap-1">
+                {(
+                  [
+                    { id: 'fade', label: 'Fade' },
+                    { id: 'pop', label: 'Pop' },
+                    { id: 'slide_up', label: 'Slide' },
+                    { id: 'pulse', label: 'Pulse' },
+                    { id: 'clear', label: 'Clear' },
+                  ] as const
+                ).map((ap) => (
+                  <button
+                    key={ap.id}
+                    type="button"
+                    onClick={() => applyClipAnimationPreset(selectedClipId, ap.id)}
+                    className={`py-1 px-1 rounded text-[10px] font-medium border transition-colors ${
+                      ap.id === 'clear'
+                        ? 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-rose-300'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-200 hover:border-teal-500/60 hover:text-teal-200'
+                    }`}
+                  >
+                    {ap.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded px-2.5 py-1.5">

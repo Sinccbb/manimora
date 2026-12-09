@@ -188,6 +188,10 @@ interface ProjectStoreState {
   copiedStyle: { transform: TransformState; textOverlay?: Partial<TextOverlayConfig> } | null;
   copyClipStyle: (clipId?: string) => void;
   pasteClipStyle: (clipId?: string) => void;
+  applyClipAnimationPreset: (
+    clipId: string,
+    preset: 'fade' | 'pop' | 'slide_up' | 'pulse' | 'clear'
+  ) => void;
   updateClipAudio: (clipId: string, patch: Partial<AudioState>) => void;
   updateClipTextOverlay: (
     clipId: string,
@@ -2306,6 +2310,91 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         };
       });
     }),
+
+  applyClipAnimationPreset: (clipId, preset) =>
+    set((s) =>
+      withHistory(s, (proj) => {
+        const clip = proj.clips[clipId];
+        if (!clip) return proj;
+        const dur = Math.max(0.6, clip.duration);
+        let nextKeyframes = { ...clip.keyframes };
+
+        if (preset === 'clear') {
+          nextKeyframes = {};
+        } else if (preset === 'fade') {
+          const fadeSpan = Math.min(0.5, dur * 0.25);
+          nextKeyframes = {
+            ...nextKeyframes,
+            opacity: [
+              { id: createId('kf'), time: 0, value: 0, easing: 'ease-out' },
+              { id: createId('kf'), time: fadeSpan, value: 1, easing: 'linear' },
+              { id: createId('kf'), time: Math.max(fadeSpan + 0.05, dur - fadeSpan), value: 1, easing: 'ease-in' },
+              { id: createId('kf'), time: dur, value: 0, easing: 'ease-in' },
+            ],
+          };
+        } else if (preset === 'pop') {
+          const t1 = Math.min(0.25, dur * 0.3);
+          const t2 = Math.min(0.42, dur * 0.5);
+          const sx = clip.transform.scaleX || 1;
+          const sy = clip.transform.scaleY || 1;
+          nextKeyframes = {
+            ...nextKeyframes,
+            scaleX: [
+              { id: createId('kf'), time: 0, value: sx * 0.4, easing: 'ease-out' },
+              { id: createId('kf'), time: t1, value: sx * 1.1, easing: 'ease-in-out' },
+              { id: createId('kf'), time: t2, value: sx, easing: 'ease-out' },
+            ],
+            scaleY: [
+              { id: createId('kf'), time: 0, value: sy * 0.4, easing: 'ease-out' },
+              { id: createId('kf'), time: t1, value: sy * 1.1, easing: 'ease-in-out' },
+              { id: createId('kf'), time: t2, value: sy, easing: 'ease-out' },
+            ],
+            opacity: [
+              { id: createId('kf'), time: 0, value: 0, easing: 'ease-out' },
+              { id: createId('kf'), time: t1, value: 1, easing: 'linear' },
+            ],
+          };
+        } else if (preset === 'slide_up') {
+          const t1 = Math.min(0.5, dur * 0.4);
+          const baseY = clip.transform.y;
+          nextKeyframes = {
+            ...nextKeyframes,
+            y: [
+              { id: createId('kf'), time: 0, value: baseY + 140, easing: 'ease-out' },
+              { id: createId('kf'), time: t1, value: baseY, easing: 'ease-out' },
+            ],
+            opacity: [
+              { id: createId('kf'), time: 0, value: 0, easing: 'ease-out' },
+              { id: createId('kf'), time: t1 * 0.7, value: 1, easing: 'linear' },
+            ],
+          };
+        } else if (preset === 'pulse') {
+          const sx = clip.transform.scaleX || 1;
+          const sy = clip.transform.scaleY || 1;
+          nextKeyframes = {
+            ...nextKeyframes,
+            scaleX: [
+              { id: createId('kf'), time: 0, value: sx, easing: 'ease-in-out' },
+              { id: createId('kf'), time: dur * 0.5, value: sx * 1.12, easing: 'ease-in-out' },
+              { id: createId('kf'), time: dur, value: sx, easing: 'ease-in-out' },
+            ],
+            scaleY: [
+              { id: createId('kf'), time: 0, value: sy, easing: 'ease-in-out' },
+              { id: createId('kf'), time: dur * 0.5, value: sy * 1.12, easing: 'ease-in-out' },
+              { id: createId('kf'), time: dur, value: sy, easing: 'ease-in-out' },
+            ],
+          };
+        }
+
+        return {
+          ...proj,
+          clips: {
+            ...proj.clips,
+            [clipId]: { ...clip, keyframes: nextKeyframes },
+          },
+        };
+      })
+    ),
 
   updateClipAudio: (clipId, patch) =>
     set((s) =>

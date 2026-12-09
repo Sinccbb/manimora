@@ -5,11 +5,13 @@ import {
   FilePlus2,
   FolderOpen,
   HelpCircle,
+  Home,
   LayoutPanelLeft,
   Loader2,
   Redo2,
   Save,
   SaveAll,
+  SlidersHorizontal,
   Undo2,
   X,
 } from 'lucide-react';
@@ -24,9 +26,16 @@ const ASPECT_PRESETS = [
   { label: '16:9 YouTube', width: 1920, height: 1080 },
 ];
 
-export const TopBar: React.FC = () => {
+interface TopBarProps {
+  onGoHome?: () => void;
+}
+
+export const TopBar: React.FC<TopBarProps> = ({ onGoHome }) => {
   const [showExport, setShowExport] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showCustomRatio, setShowCustomRatio] = useState(false);
+  const [customW, setCustomW] = useState(1080);
+  const [customH, setCustomH] = useState(1080);
 
   const project = useProjectStore((s) => s.project);
   const filePath = useProjectStore((s) => s.filePath);
@@ -117,6 +126,15 @@ export const TopBar: React.FC = () => {
           <div className="h-4 w-px bg-zinc-800" />
 
           <div className="flex items-center gap-0.5">
+            {onGoHome && (
+              <button
+                onClick={onGoHome}
+                title="Back to Start Screen"
+                className="p-1.5 text-zinc-300 hover:text-white hover:bg-zinc-800 rounded transition-colors"
+              >
+                <Home className="w-3.5 h-3.5" />
+              </button>
+            )}
             <button
               onClick={handleNew}
               title="New Project (Ctrl+N)"
@@ -188,8 +206,8 @@ export const TopBar: React.FC = () => {
           />
         </div>
 
-        {/* 1-Click Aspect Ratio Switcher + Dockable Layout Toggle */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* 1-Click Aspect Ratio Switcher + Custom + Dockable Layout Toggle */}
+        <div className="flex items-center gap-2 shrink-0 relative">
           <div className="flex items-center gap-0.5 bg-zinc-950 p-0.5 rounded-lg border border-zinc-800">
             {ASPECT_PRESETS.map((ap) => {
               const active =
@@ -198,7 +216,10 @@ export const TopBar: React.FC = () => {
               return (
                 <button
                   key={ap.label}
-                  onClick={() => setAspectRatio(ap.width, ap.height)}
+                  onClick={() => {
+                    setShowCustomRatio(false);
+                    setAspectRatio(ap.width, ap.height);
+                  }}
                   className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
                     active
                       ? 'bg-teal-500 text-zinc-950'
@@ -209,7 +230,71 @@ export const TopBar: React.FC = () => {
                 </button>
               );
             })}
+            {(() => {
+              const isPreset = ASPECT_PRESETS.some(
+                (ap) =>
+                  project.settings.width === ap.width &&
+                  project.settings.height === ap.height
+              );
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomW(project.settings.width);
+                    setCustomH(project.settings.height);
+                    setShowCustomRatio(!showCustomRatio);
+                  }}
+                  title="Custom Aspect Ratio"
+                  className={`px-2 py-0.5 rounded text-[11px] font-medium flex items-center gap-1 transition-colors ${
+                    !isPreset
+                      ? 'bg-teal-500 text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  {!isPreset
+                    ? `${project.settings.width}×${project.settings.height}`
+                    : 'Custom'}
+                </button>
+              );
+            })()}
           </div>
+
+          {showCustomRatio && (
+            <div className="absolute top-9 left-0 z-50 p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 shadow-2xl flex items-center gap-1.5 text-xs">
+              <input
+                type="number"
+                min={320}
+                max={3840}
+                step={10}
+                value={customW}
+                onChange={(e) => setCustomW(Number(e.target.value) || 1080)}
+                className="w-16 bg-zinc-950 border border-zinc-700 rounded px-1.5 py-0.5 text-zinc-100 font-mono text-right outline-none"
+              />
+              <span className="text-zinc-500">×</span>
+              <input
+                type="number"
+                min={320}
+                max={3840}
+                step={10}
+                value={customH}
+                onChange={(e) => setCustomH(Number(e.target.value) || 1080)}
+                className="w-16 bg-zinc-950 border border-zinc-700 rounded px-1.5 py-0.5 text-zinc-100 font-mono text-right outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const w = Math.min(3840, Math.max(320, Math.round(customW) || 1080));
+                  const h = Math.min(3840, Math.max(320, Math.round(customH) || 1080));
+                  setAspectRatio(w, h);
+                  setShowCustomRatio(false);
+                }}
+                className="px-2 py-0.5 rounded bg-teal-500 hover:bg-teal-400 text-zinc-950 font-semibold"
+              >
+                Apply
+              </button>
+            </div>
+          )}
 
           <button
             onClick={toggleLayout}
