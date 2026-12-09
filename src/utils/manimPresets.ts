@@ -327,6 +327,78 @@ export const MANIM_PRESETS: ManimPresetDefinition[] = [
     ],
   },
   {
+    id: 'number_line',
+    title: 'Number Line & Interval',
+    subtitle: 'Animate a number line with highlighted intervals, points, and labels',
+    badge: 'Algebra',
+    accentGradient: 'bg-zinc-900 border-zinc-800 hover:border-teal-500/70 hover:bg-zinc-800/80',
+    defaultParams: {
+      minVal: -5,
+      maxVal: 5,
+      step: 1,
+      highlightStart: -2,
+      highlightEnd: 3,
+      showDot: true,
+      dotVal: 3,
+      labelText: '-2 \\le x \\le 3',
+      color: '#38bdf8',
+      accentColor: '#facc15',
+      inDuration: 1.0,
+      holdDuration: 2.0,
+      outDuration: 0.6,
+    },
+    fields: [
+      { key: 'minVal', label: 'Min Value', type: 'number', min: -50, max: 50, step: 1 },
+      { key: 'maxVal', label: 'Max Value', type: 'number', min: -50, max: 50, step: 1 },
+      { key: 'step', label: 'Tick Step', type: 'number', min: 0.5, max: 10, step: 0.5 },
+      { key: 'highlightStart', label: 'Interval Start', type: 'number', min: -50, max: 50, step: 0.5 },
+      { key: 'highlightEnd', label: 'Interval End', type: 'number', min: -50, max: 50, step: 0.5 },
+      { key: 'showDot', label: 'Show Point Marker', type: 'boolean' },
+      { key: 'dotVal', label: 'Point Value', type: 'number', min: -50, max: 50, step: 0.5 },
+      { key: 'labelText', label: 'Top Formula (LaTeX)', type: 'text', placeholder: '-2 \\le x \\le 3' },
+      { key: 'color', label: 'Line Color', type: 'color' },
+      { key: 'accentColor', label: 'Highlight Color', type: 'color' },
+      ...TIMING_FIELDS,
+    ],
+  },
+  {
+    id: 'vector_scene',
+    title: 'Vector & Angle Diagram',
+    subtitle: '2D vectors on a coordinate plane with angle arc and resultant',
+    badge: 'Geometry',
+    accentGradient: 'bg-zinc-900 border-zinc-800 hover:border-teal-500/70 hover:bg-zinc-800/80',
+    defaultParams: {
+      ax: 3,
+      ay: 1,
+      bx: 1,
+      by: 3,
+      showResultant: true,
+      showAngle: true,
+      labelA: '\\vec{a}',
+      labelB: '\\vec{b}',
+      colorA: '#38bdf8',
+      colorB: '#f472b6',
+      colorR: '#34d399',
+      inDuration: 1.2,
+      holdDuration: 2.0,
+      outDuration: 0.6,
+    },
+    fields: [
+      { key: 'ax', label: 'Vector A (x)', type: 'number', min: -6, max: 6, step: 0.5 },
+      { key: 'ay', label: 'Vector A (y)', type: 'number', min: -4, max: 4, step: 0.5 },
+      { key: 'bx', label: 'Vector B (x)', type: 'number', min: -6, max: 6, step: 0.5 },
+      { key: 'by', label: 'Vector B (y)', type: 'number', min: -4, max: 4, step: 0.5 },
+      { key: 'showResultant', label: 'Show Resultant (a + b)', type: 'boolean' },
+      { key: 'showAngle', label: 'Show Angle Arc (θ)', type: 'boolean' },
+      { key: 'labelA', label: 'Label A (LaTeX)', type: 'text', placeholder: '\\vec{a}' },
+      { key: 'labelB', label: 'Label B (LaTeX)', type: 'text', placeholder: '\\vec{b}' },
+      { key: 'colorA', label: 'Vector A Color', type: 'color' },
+      { key: 'colorB', label: 'Vector B Color', type: 'color' },
+      { key: 'colorR', label: 'Resultant Color', type: 'color' },
+      ...TIMING_FIELDS,
+    ],
+  },
+  {
     id: 'blank_scene',
     title: 'Blank Scene',
     subtitle: 'Empty canvas ready for your own Manim Python code',
@@ -988,6 +1060,126 @@ ${
         self.add(readout)
         self.play(tracker.animate.set_value(${rangeMax}), run_time=${sweepRt.toFixed(2)}, rate_func=${curve})
 ${holdTime > 0.05 ? `        self.wait(${holdTime.toFixed(2)})` : ''}${outAnimCode(outDur)}
+`;
+  }
+
+  if (presetId === 'number_line') {
+    const minVal = Number(params.minVal ?? -5);
+    const maxVal = Math.max(minVal + 1, Number(params.maxVal ?? 5));
+    const step = Math.max(0.25, Number(params.step ?? 1));
+    const hStart = Math.max(minVal, Math.min(maxVal, Number(params.highlightStart ?? -2)));
+    const hEnd = Math.max(hStart, Math.min(maxVal, Number(params.highlightEnd ?? 3)));
+    const showDot = params.showDot !== false;
+    const dotVal = Math.max(minVal, Math.min(maxVal, Number(params.dotVal ?? hEnd)));
+    const labelText = String(params.labelText ?? '-2 \\le x \\le 3');
+    const color = String(params.color ?? '#38bdf8');
+    const accent = String(params.accentColor ?? '#facc15');
+    const inDur = Math.max(0, Number(params.inDuration ?? 1.0));
+    const holdDur = Math.max(0, Number(params.holdDuration ?? 2.0));
+    const outDur = Math.max(0, Number(params.outDuration ?? 0.6));
+
+    return `${CREATOR_HEADER}
+
+class ManiMoraScene(Scene):
+    def construct(self):
+        add_optional_bg(self)
+        nl = NumberLine(
+            x_range=[${minVal}, ${maxVal}, ${step}],
+            length=6.2,
+            color="${color}",
+            include_numbers=True,
+            label_direction=DOWN,
+            font_size=26,
+        )
+        p_start = nl.n2p(${hStart})
+        p_end = nl.n2p(${hEnd})
+        interval = Line(p_start, p_end, color="${accent}", stroke_width=8)
+        dot_a = Dot(p_start, color="${accent}", radius=0.09)
+        dot_b = Dot(p_end, color="${accent}", radius=0.09)
+${
+  showDot
+    ? `        marker = Dot(nl.n2p(${dotVal}), color=WHITE, radius=0.11)`
+    : `        marker = VGroup()`
+}
+${
+  labelText.trim()
+    ? `        lbl = safe_fit(MathTex(${pyLit(labelText)}, font_size=48, color="${accent}")).next_to(nl, UP, buff=0.65)`
+    : `        lbl = VGroup()`
+}
+        group = safe_fit(VGroup(nl, interval, dot_a, dot_b, marker, lbl))
+${
+  inDur > 0.05
+    ? `        self.play(Create(nl), run_time=${(inDur * 0.5).toFixed(2)})
+        self.play(Create(interval), FadeIn(dot_a), FadeIn(dot_b)${showDot ? ', FadeIn(marker)' : ''}${labelText.trim() ? ', Write(lbl)' : ''}, run_time=${(inDur * 0.5).toFixed(2)})`
+    : `        self.add(group)`
+}
+${holdDur > 0.05 ? `        self.wait(${holdDur.toFixed(2)})` : ''}${outAnimCode(outDur)}
+`;
+  }
+
+  if (presetId === 'vector_scene') {
+    const ax = Number(params.ax ?? 3);
+    const ay = Number(params.ay ?? 1);
+    const bx = Number(params.bx ?? 1);
+    const by = Number(params.by ?? 3);
+    const showResultant = params.showResultant !== false;
+    const showAngle = params.showAngle !== false;
+    const labelA = String(params.labelA ?? '\\vec{a}');
+    const labelB = String(params.labelB ?? '\\vec{b}');
+    const colorA = String(params.colorA ?? '#38bdf8');
+    const colorB = String(params.colorB ?? '#f472b6');
+    const colorR = String(params.colorR ?? '#34d399');
+    const inDur = Math.max(0, Number(params.inDuration ?? 1.2));
+    const holdDur = Math.max(0, Number(params.holdDuration ?? 2.0));
+    const outDur = Math.max(0, Number(params.outDuration ?? 0.6));
+
+    return `${CREATOR_HEADER}
+
+class ManiMoraScene(Scene):
+    def construct(self):
+        add_optional_bg(self)
+        plane = NumberPlane(
+            x_range=[-5, 5, 1],
+            y_range=[-4, 4, 1],
+            x_length=6.0,
+            y_length=4.8,
+            background_line_style={"stroke_opacity": 0.28},
+        )
+        origin = plane.c2p(0, 0)
+        p_a = plane.c2p(${ax}, ${ay})
+        p_b = plane.c2p(${bx}, ${by})
+        p_r = plane.c2p(${ax + bx}, ${ay + by})
+
+        vec_a = Arrow(origin, p_a, buff=0, color="${colorA}", stroke_width=5)
+        vec_b = Arrow(origin, p_b, buff=0, color="${colorB}", stroke_width=5)
+        lbl_a = MathTex(${pyLit(labelA)}, font_size=34, color="${colorA}").next_to(vec_a.get_end(), RIGHT, buff=0.15)
+        lbl_b = MathTex(${pyLit(labelB)}, font_size=34, color="${colorB}").next_to(vec_b.get_end(), UP, buff=0.15)
+        items = [plane, vec_a, vec_b, lbl_a, lbl_b]
+${
+  showAngle
+    ? `        ang = Angle(Line(origin, p_a), Line(origin, p_b), radius=0.55, color=YELLOW)
+        ang_lbl = MathTex(r"\\theta", font_size=28, color=YELLOW).next_to(ang, UR, buff=0.08)
+        items.extend([ang, ang_lbl])`
+    : ''
+}
+${
+  showResultant
+    ? `        dash1 = DashedLine(p_a, p_r, color=GRAY_B, stroke_opacity=0.6)
+        dash2 = DashedLine(p_b, p_r, color=GRAY_B, stroke_opacity=0.6)
+        vec_r = Arrow(origin, p_r, buff=0, color="${colorR}", stroke_width=5)
+        lbl_r = MathTex(${pyLit(`${labelA} + ${labelB}`)}, font_size=32, color="${colorR}").next_to(vec_r.get_end(), UR, buff=0.15)
+        items.extend([dash1, dash2, vec_r, lbl_r])`
+    : ''
+}
+        scene_group = safe_fit(VGroup(*items))
+${
+  inDur > 0.05
+    ? `        self.play(Create(plane), run_time=${(inDur * 0.35).toFixed(2)})
+        self.play(GrowArrow(vec_a), Write(lbl_a), GrowArrow(vec_b), Write(lbl_b), run_time=${(inDur * 0.4).toFixed(2)})
+        ${showAngle ? 'self.play(Create(ang), Write(ang_lbl), run_time=0.35)\n        ' : ''}${showResultant ? `self.play(Create(dash1), Create(dash2), GrowArrow(vec_r), Write(lbl_r), run_time=${Math.max(0.3, inDur * 0.35).toFixed(2)})` : ''}`
+    : `        self.add(scene_group)`
+}
+${holdDur > 0.05 ? `        self.wait(${holdDur.toFixed(2)})` : ''}${outAnimCode(outDur)}
 `;
   }
 

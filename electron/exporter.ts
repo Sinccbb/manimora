@@ -98,10 +98,18 @@ export async function exportProjectToMp4(
   const args: string[] = ['-y', '-progress', 'pipe:1'];
   const filterParts: string[] = [];
 
-  // Base black canvas
-  filterParts.push(
-    `color=c=black:s=${width}x${height}:d=${totalDuration.toFixed(3)}:r=${fps}[base0]`
-  );
+  // Base canvas color (and optional math grid)
+  const rawBg = (project.settings.backgroundColor || '#000000').trim();
+  const safeBg = /^#[0-9a-fA-F]{6}$/.test(rawBg) ? `0x${rawBg.slice(1)}` : 'black';
+  if (project.settings.canvasTheme === 'grid') {
+    filterParts.push(
+      `color=c=${safeBg}:s=${width}x${height}:d=${totalDuration.toFixed(3)}:r=${fps},drawgrid=width=64:height=64:thickness=1:color=white@0.12[base0]`
+    );
+  } else {
+    filterParts.push(
+      `color=c=${safeBg}:s=${width}x${height}:d=${totalDuration.toFixed(3)}:r=${fps}[base0]`
+    );
+  }
 
   let inputIdx = 0;
   let lastVideoLabel = 'base0';
@@ -287,6 +295,22 @@ export async function exportProjectToMp4(
     lastVideoLabel = outLabel;
   }
 
+  const voiceIntervals = project.settings.autoDucking
+    ? audioClips
+        .filter(
+          (c) =>
+            c.trackId === 'track_a1' || c.name.toLowerCase().includes('voiceover')
+        )
+        .map((c) => ({
+          start: c.startTime,
+          end: c.startTime + c.duration,
+        }))
+    : [];
+  const duckLevel = Math.max(
+    0.05,
+    Math.min(1, project.settings.duckingLevel ?? 0.25)
+  );
+
   const audioLabels: string[] = [];
   for (let i = 0; i < audioClips.length; i++) {
     const clip = audioClips[i];
@@ -309,8 +333,27 @@ export async function exportProjectToMp4(
     }
     const afadeChain = afadeParts.length > 0 ? `,${afadeParts.join(',')}` : '';
 
+    const isVoClip =
+      clip.trackId === 'track_a1' || clip.name.toLowerCase().includes('voiceover');
+    let volumeFilter = `volume=${vol.toFixed(2)}`;
+    if (!isVoClip && voiceIntervals.length > 0) {
+      // Evaluate in timeline time after adelay? Or apply ducking in local clip time:
+      // timeline_t = clip.startTime + t
+      const localConds = voiceIntervals
+        .map((iv) => {
+          const lStart = Math.max(0, iv.start - clip.startTime);
+          const lEnd = Math.min(clip.duration, iv.end - clip.startTime);
+          if (lEnd <= lStart) return null;
+          return `between(t,${lStart.toFixed(3)},${lEnd.toFixed(3)})`;
+        })
+        .filter((x): x is string => Boolean(x));
+      if (localConds.length > 0) {
+        volumeFilter = `volume='${vol.toFixed(2)}*if(${localConds.join('+')},${duckLevel.toFixed(2)},1)':eval=frame`;
+      }
+    }
+
     filterParts.push(
-      `[${inputIdx}:a]atrim=start=${clip.sourceIn.toFixed(3)}:duration=${clip.duration.toFixed(3)},asetpts=PTS-STARTPTS,volume=${vol.toFixed(2)}${afadeChain},adelay=${delayMs}|${delayMs}[${aLabel}]`
+      `[${inputIdx}:a]atrim=start=${clip.sourceIn.toFixed(3)}:duration=${clip.duration.toFixed(3)},asetpts=PTS-STARTPTS,${volumeFilter}${afadeChain},adelay=${delayMs}|${delayMs}[${aLabel}]`
     );
     audioLabels.push(`[${aLabel}]`);
     inputIdx++;

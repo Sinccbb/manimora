@@ -8,6 +8,7 @@ import {
   Scissors,
   Square,
   Trash2,
+  Volume2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -43,6 +44,7 @@ export const TimelinePanel: React.FC = () => {
   const zoom = useProjectStore((s) => s.zoom);
   const snapEnabled = useProjectStore((s) => s.snapEnabled);
   const snapGuideTime = useProjectStore((s) => s.snapGuideTime);
+  const setAutoDucking = useProjectStore((s) => s.setAutoDucking);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
   const selectedTransitionId = useProjectStore((s) => s.selectedTransitionId);
 
@@ -210,6 +212,19 @@ export const TimelinePanel: React.FC = () => {
               <Mic className="w-3.5 h-3.5 text-rose-400" />
             )}
             {recordingVO ? 'Stop VO' : 'Record VO'}
+          </button>
+
+          <button
+            onClick={() => setAutoDucking(!project.settings.autoDucking)}
+            title="Auto-Ducking: automatically lower BGM volume when Voiceover (A1) plays"
+            className={`px-2 py-1 rounded text-xs flex items-center gap-1.5 border shrink-0 transition-colors ${
+              project.settings.autoDucking
+                ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
+                : 'border-transparent text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+            }`}
+          >
+            <Volume2 className="w-3.5 h-3.5" />
+            Duck BGM
           </button>
 
           <div className="h-4 w-px bg-zinc-800 mx-1 shrink-0" />

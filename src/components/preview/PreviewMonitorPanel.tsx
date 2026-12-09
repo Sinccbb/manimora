@@ -7,6 +7,7 @@ import {
   Loader2,
   Maximize2,
   Minimize2,
+  Palette,
   Pause,
   Play,
   Plus,
@@ -26,6 +27,7 @@ import type {
   TimelineTransition,
 } from '../../types/project';
 import { validateProjectData } from '../../utils/projectIO';
+import { CANVAS_THEMES, getCanvasThemeDef } from '../../utils/canvasThemes';
 import {
   evaluateClipTransformAtTime,
   evaluateClipVolumeAtTime,
@@ -172,6 +174,7 @@ export const PreviewMonitorPanel: React.FC = () => {
   const updateManimConfig = useProjectStore((s) => s.updateManimConfig);
   const addManimClipFromPreset = useProjectStore((s) => s.addManimClipFromPreset);
   const loadProject = useProjectStore((s) => s.loadProject);
+  const setCanvasTheme = useProjectStore((s) => s.setCanvasTheme);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const stageOuterRef = useRef<HTMLDivElement>(null);
@@ -184,6 +187,7 @@ export const PreviewMonitorPanel: React.FC = () => {
   const [editingManimClipId, setEditingManimClipId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showSafeZone, setShowSafeZone] = useState(false);
+  const [showThemePicker, setShowThemePicker] = useState(false);
   const [quickEqStepIdx, setQuickEqStepIdx] = useState(0);
   const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>([]);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
@@ -349,6 +353,30 @@ export const PreviewMonitorPanel: React.FC = () => {
         const remaining = clip.duration - localTime;
         if (fadeOut > 0.02 && remaining < fadeOut) {
           vol *= Math.max(0, remaining / fadeOut);
+        }
+        // Auto-ducking: lower non-voiceover audio when Track A1 / Voiceover is active
+        if (project.settings.autoDucking) {
+          const isVoiceoverClip =
+            clip.trackId === 'track_a1' ||
+            clip.name.toLowerCase().includes('voiceover');
+          if (!isVoiceoverClip) {
+            const voiceActive = Object.values(project.clips).some((vc) => {
+              if (vc.id === clip.id || vc.disabled || vc.kind !== 'audio') return false;
+              const vTrack = project.tracks[vc.trackId];
+              if (vTrack?.muted || vc.audio.muted) return false;
+              const isVo =
+                vc.trackId === 'track_a1' ||
+                vc.name.toLowerCase().includes('voiceover');
+              return (
+                isVo &&
+                currentPlayhead >= vc.startTime &&
+                currentPlayhead < vc.startTime + vc.duration
+              );
+            });
+            if (voiceActive) {
+              vol *= Math.max(0.05, Math.min(1, project.settings.duckingLevel ?? 0.25));
+            }
+          }
         }
         el.volume = Math.min(1, Math.max(0, vol));
       }
@@ -781,6 +809,51 @@ export const PreviewMonitorPanel: React.FC = () => {
             </button>
           </div>
 
+          <div className="relative">
+            <button
+              onClick={() => setShowThemePicker((v) => !v)}
+              title="Canvas Background Theme"
+              className={`px-2 py-0.5 rounded border text-[11px] flex items-center gap-1 transition-colors ${
+                project.settings.canvasTheme && project.settings.canvasTheme !== 'black'
+                  ? 'bg-teal-500/20 border-teal-500/50 text-teal-200'
+                  : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Palette className="w-3 h-3" />
+              BG
+            </button>
+            {showThemePicker && (
+              <div className="absolute right-0 top-7 z-50 w-44 p-1.5 rounded-lg bg-zinc-900 border border-zinc-700 shadow-2xl space-y-1">
+                <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Canvas Background
+                </div>
+                {CANVAS_THEMES.map((theme) => {
+                  const active = (project.settings.canvasTheme ?? 'black') === theme.id;
+                  return (
+                    <button
+                      key={theme.id}
+                      onClick={() => {
+                        setCanvasTheme(theme.id, theme.backgroundColor);
+                        setShowThemePicker(false);
+                      }}
+                      className={`w-full px-2 py-1.5 rounded text-left text-[11px] flex items-center gap-2 transition-colors ${
+                        active
+                          ? 'bg-teal-600/30 text-teal-200 border border-teal-500/50'
+                          : 'hover:bg-zinc-800 text-zinc-200 border border-transparent'
+                      }`}
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded border border-zinc-600 shrink-0"
+                        style={{ backgroundColor: theme.swatchColor }}
+                      />
+                      <span className="truncate">{theme.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <button
             onClick={() => setShowSafeZone(!showSafeZone)}
             title="Toggle TikTok / Reels / Shorts UI Safe Zone Guide"
@@ -906,25 +979,42 @@ export const PreviewMonitorPanel: React.FC = () => {
             fittedH = availH;
             fittedW = fittedH * aspectRatio;
           }
+          const themeDef = getCanvasThemeDef(project.settings.canvasTheme);
+          const stageBg = project.settings.backgroundColor || themeDef.backgroundColor || '#000000';
           return (
           <div
             ref={stageRef}
             style={{
               width: `${Math.round(fittedW)}px`,
               height: `${Math.round(fittedH)}px`,
+              backgroundColor: stageBg,
             }}
-            className="relative bg-black border-2 border-zinc-500/85 ring-1 ring-white/15 rounded shadow-[0_10px_35px_rgba(0,0,0,0.95)] overflow-hidden flex items-center justify-center shrink-0"
+            className="relative border-2 border-zinc-500/85 ring-1 ring-white/15 rounded shadow-[0_10px_35px_rgba(0,0,0,0.95)] overflow-hidden flex items-center justify-center shrink-0"
             onMouseDown={(e) => {
               if (e.target === e.currentTarget) selectClip(null);
             }}
           >
+            {project.settings.canvasTheme === 'grid' && (
+              <div
+                className="absolute inset-0 pointer-events-none opacity-30"
+                style={{
+                  backgroundImage:
+                    'linear-gradient(to right, rgba(148,163,184,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.22) 1px, transparent 1px)',
+                  backgroundSize: '28px 28px',
+                }}
+              />
+            )}
             {playbackQuality === 'draft' && (
               <div className="absolute top-1.5 left-1.5 z-50 px-1.5 py-0.5 rounded bg-zinc-900/85 border border-zinc-700/80 text-[9px] font-mono text-zinc-300 pointer-events-none">
                 {project.settings.width}×{project.settings.height}
               </div>
             )}
             {activeVisualClips.length === 0 && (
-              <div className="text-xs text-zinc-600 pointer-events-none">
+              <div
+                className={`text-xs pointer-events-none ${
+                  themeDef.isLight ? 'text-zinc-500' : 'text-zinc-600'
+                }`}
+              >
                 No active clip at playhead
               </div>
             )}

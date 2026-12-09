@@ -188,6 +188,8 @@ export interface TimelineTrack {
   clipIds: string[];
 }
 
+export type CanvasThemeId = 'black' | 'grid' | 'blackboard' | 'slate' | 'whiteboard';
+
 export interface ProjectSettings {
   name: string;
   width: number;
@@ -196,6 +198,10 @@ export interface ProjectSettings {
   /** Total timeline ruler / project duration in seconds */
   duration: number;
   backgroundColor: string;
+  canvasTheme?: CanvasThemeId;
+  /** Automatically lower non-voiceover audio when Track A1 / Voiceover clips play */
+  autoDucking?: boolean;
+  duckingLevel?: number;
 }
 
 export interface TimelineMarker {

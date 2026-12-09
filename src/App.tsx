@@ -117,6 +117,33 @@ export const App: React.FC = () => {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         state.splitClipAtPlayhead();
+      } else if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        state.splitClipAtPlayhead();
+      } else if (e.key === 'ArrowLeft' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const fps = state.project.settings.fps || 30;
+        const step = e.shiftKey ? 1.0 : 1 / fps;
+        state.setIsPlaying(false);
+        state.setPlayheadTime(Math.max(0, state.playheadTime - step));
+      } else if (e.key === 'ArrowRight' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const fps = state.project.settings.fps || 30;
+        const step = e.shiftKey ? 1.0 : 1 / fps;
+        state.setIsPlaying(false);
+        state.setPlayheadTime(
+          Math.min(state.project.settings.duration, state.playheadTime + step)
+        );
+      } else if (e.key === 'Home' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        state.setIsPlaying(false);
+        state.setPlayheadTime(0);
+      } else if (e.key === 'End' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        state.setIsPlaying(false);
+        const clips = Object.values(state.project.clips);
+        const end = clips.reduce((max, c) => Math.max(max, c.startTime + c.duration), 0);
+        state.setPlayheadTime(end);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         window.manimora

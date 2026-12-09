@@ -3,6 +3,7 @@ import type { EnvironmentCapabilities } from '../types/ipc';
 import type {
   AnimatableProperty,
   AudioState,
+  CanvasThemeId,
   ClipKind,
   EasingType,
   EquationStep,
@@ -18,6 +19,7 @@ import type {
   TransitionKind,
   TransitionPlacement,
 } from '../types/project';
+import type { SavedClipPreset, SrtEntry } from '../utils/savedPresets';
 import {
   createDefaultAudio,
   createDefaultProject,
@@ -86,7 +88,21 @@ interface ProjectStoreState {
     paramsOverride?: Record<string, ManimParamValue>,
     customName?: string
   ) => string;
-  addTextClip: (text: string) => void;
+  addTextClip: (
+    text: string,
+    options?: {
+      name?: string;
+      yOffsetRatio?: number;
+      textOverlay?: Partial<TextOverlayConfig>;
+      startTime?: number;
+      duration?: number;
+      opacity?: number;
+    }
+  ) => string;
+  importSrtSubtitles: (entries: SrtEntry[]) => number;
+  addSavedPresetClip: (preset: SavedClipPreset) => string;
+  setCanvasTheme: (theme: CanvasThemeId, backgroundColor: string) => void;
+  setAutoDucking: (enabled: boolean, duckingLevel?: number) => void;
   setAspectRatio: (width: number, height: number) => void;
   updateManimConfig: (
     clipId: string,
@@ -837,7 +853,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
     return clipId;
   },
 
-  addTextClip: (text) => {
+  addTextClip: (text, options) => {
     const clipId = createId('text');
     set((s) => ({
       ...withHistory(s, (proj) => {
@@ -845,16 +861,24 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         const track = proj.tracks[trackId];
         if (!track || track.locked) return proj;
 
+        const transform = createDefaultTransform();
+        if (options?.yOffsetRatio !== undefined) {
+          transform.y = Math.round((proj.settings.height || 1080) * options.yOffsetRatio);
+        }
+        if (options?.opacity !== undefined) {
+          transform.opacity = options.opacity;
+        }
+
         const newClip: TimelineClip = {
           id: clipId,
           trackId,
           kind: 'text',
-          name: text,
-          startTime: s.playheadTime,
-          duration: 4,
+          name: options?.name ?? text,
+          startTime: options?.startTime ?? s.playheadTime,
+          duration: options?.duration ?? 4,
           sourceIn: 0,
           speed: 1,
-          transform: createDefaultTransform(),
+          transform,
           audio: createDefaultAudio(),
           keyframes: {},
           textOverlay: {
@@ -868,6 +892,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
             bgColor: '#000000',
             bgOpacity: 0.65,
             outlineEnabled: true,
+            ...(options?.textOverlay ?? {}),
           },
         };
 
@@ -891,6 +916,146 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       selectedClipId: clipId,
     }));
     return clipId;
+  },
+
+  importSrtSubtitles: (entries) => {
+    if (!entries.length) return 0;
+    let addedCount = 0;
+    set((s) => ({
+      ...withHistory(s, (proj) => {
+        const trackId = findDefaultTrackForKind(proj, 'text');
+        const track = proj.tracks[trackId];
+        if (!track || track.locked) return proj;
+
+        const nextClips = { ...proj.clips };
+        const nextClipIds = [...track.clipIds];
+        const yOffset = Math.round((proj.settings.height || 1080) * 0.34);
+
+        for (const entry of entries) {
+          const clipId = createId('sub');
+          const transform = createDefaultTransform();
+          transform.y = yOffset;
+          nextClips[clipId] = {
+            id: clipId,
+            trackId,
+            kind: 'text',
+            name: `Sub: ${entry.text.slice(0, 24)}`,
+            startTime: entry.startTime,
+            duration: entry.duration,
+            sourceIn: 0,
+            speed: 1,
+            transform,
+            audio: createDefaultAudio(),
+            keyframes: {},
+            textOverlay: {
+              text: entry.text,
+              fontSize: 40,
+              color: '#ffffff',
+              fontFamily: 'sans-serif',
+              fontWeight: 'bold',
+              textAlign: 'center',
+              bgEnabled: true,
+              bgColor: '#000000',
+              bgOpacity: 0.72,
+              outlineEnabled: false,
+            },
+          };
+          nextClipIds.push(clipId);
+          addedCount++;
+        }
+
+        const nextProject: ProjectData = {
+          ...proj,
+          clips: nextClips,
+          tracks: {
+            ...proj.tracks,
+            [trackId]: { ...track, clipIds: nextClipIds },
+          },
+        };
+        nextProject.settings = {
+          ...proj.settings,
+          duration: recomputeProjectDuration(nextProject),
+        };
+        return nextProject;
+      }),
+    }));
+    return addedCount;
+  },
+
+  addSavedPresetClip: (preset) => {
+    const clipId = createId('preset');
+    set((s) => ({
+      ...withHistory(s, (proj) => {
+        const trackId = findDefaultTrackForKind(proj, preset.kind);
+        const track = proj.tracks[trackId];
+        if (!track || track.locked) return proj;
+
+        const newClip: TimelineClip = {
+          id: clipId,
+          trackId,
+          kind: preset.kind,
+          name: preset.name,
+          startTime: s.playheadTime,
+          duration: Math.max(0.5, preset.duration || 4),
+          sourceIn: 0,
+          speed: preset.speed || 1,
+          transform: { ...preset.transform },
+          audio: { ...preset.audio },
+          keyframes: JSON.parse(JSON.stringify(preset.keyframes ?? {})),
+          ...(preset.textOverlay ? { textOverlay: { ...preset.textOverlay } } : {}),
+          ...(preset.manim
+            ? {
+                manim: {
+                  ...JSON.parse(JSON.stringify(preset.manim)),
+                  renderStatus: 'idle',
+                },
+              }
+            : {}),
+        };
+
+        const nextProject: ProjectData = {
+          ...proj,
+          clips: { ...proj.clips, [clipId]: newClip },
+          tracks: {
+            ...proj.tracks,
+            [trackId]: { ...track, clipIds: [...track.clipIds, clipId] },
+          },
+        };
+        nextProject.settings = {
+          ...proj.settings,
+          duration: recomputeProjectDuration(nextProject),
+        };
+        return nextProject;
+      }),
+      selectedClipId: clipId,
+    }));
+    return clipId;
+  },
+
+  setCanvasTheme: (theme, backgroundColor) => {
+    set((s) => ({
+      ...withHistory(s, (proj) => ({
+        ...proj,
+        settings: {
+          ...proj.settings,
+          canvasTheme: theme,
+          backgroundColor,
+        },
+      })),
+    }));
+  },
+
+  setAutoDucking: (enabled, duckingLevel) => {
+    set((s) => ({
+      ...withHistory(s, (proj) => ({
+        ...proj,
+        settings: {
+          ...proj.settings,
+          autoDucking: enabled,
+          duckingLevel: duckingLevel ?? proj.settings.duckingLevel ?? 0.25,
+        },
+      })),
+    }));
   },
 
   addManimClipFromPreset: (
