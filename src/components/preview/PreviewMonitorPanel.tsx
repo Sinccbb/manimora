@@ -153,6 +153,7 @@ export const PreviewMonitorPanel: React.FC = () => {
   const playheadTime = useProjectStore((s) => s.playheadTime);
   const isPlaying = useProjectStore((s) => s.isPlaying);
   const playbackQuality = useProjectStore((s) => s.playbackQuality);
+  const previewRenderQuality = useProjectStore((s) => s.previewRenderQuality);
   const renderMode = useProjectStore((s) => s.renderMode);
   const autoRenderIntervalSec = useProjectStore((s) => s.autoRenderIntervalSec);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
@@ -160,6 +161,7 @@ export const PreviewMonitorPanel: React.FC = () => {
   const setPlayheadTime = useProjectStore((s) => s.setPlayheadTime);
   const setIsPlaying = useProjectStore((s) => s.setIsPlaying);
   const setPlaybackQuality = useProjectStore((s) => s.setPlaybackQuality);
+  const setPreviewRenderQuality = useProjectStore((s) => s.setPreviewRenderQuality);
   const setRenderMode = useProjectStore((s) => s.setRenderMode);
   const setAutoRenderIntervalSec = useProjectStore(
     (s) => s.setAutoRenderIntervalSec
@@ -784,6 +786,43 @@ export const PreviewMonitorPanel: React.FC = () => {
               </button>
             );
           })()}
+
+          {/* Manim Preview Render Quality: -ql (Fast) | -qh (High) */}
+          <div
+            className="flex items-center gap-0.5 bg-zinc-900 p-0.5 rounded border border-zinc-800"
+            title="Manim Preview Render Quality (-ql Fast Low vs -qh High)"
+          >
+            <button
+              onClick={() => {
+                setPreviewRenderQuality('draft');
+                if (renderMode === 'auto') {
+                  updateAllScenes();
+                }
+              }}
+              className={`px-1.5 py-0.5 rounded text-[11px] font-mono transition-colors ${
+                previewRenderQuality === 'draft'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              -ql
+            </button>
+            <button
+              onClick={() => {
+                setPreviewRenderQuality('high');
+                if (renderMode === 'auto') {
+                  updateAllScenes();
+                }
+              }}
+              className={`px-1.5 py-0.5 rounded text-[11px] font-mono transition-colors ${
+                previewRenderQuality === 'high'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              -qh
+            </button>
+          </div>
 
           {/* Draft | Full */}
           <div className="flex items-center gap-0.5 bg-zinc-900 p-0.5 rounded border border-zinc-800">

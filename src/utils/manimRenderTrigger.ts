@@ -7,9 +7,10 @@ const renderGeneration = new Map<string, number>();
 
 export async function triggerManimRenderNow(
   clipId: string,
-  quality: ManimQuality = 'draft'
+  quality?: ManimQuality
 ): Promise<void> {
   if (!window.manimora) return;
+  const effectiveQuality = quality ?? useProjectStore.getState().previewRenderQuality;
   const existing = debounceTimers.get(clipId);
   if (existing) {
     clearTimeout(existing);
@@ -33,7 +34,7 @@ export async function triggerManimRenderNow(
   const res = await window.manimora.renderManimClip({
     clipId,
     code: clip.manim.code,
-    quality,
+    quality: effectiveQuality,
     width: state.project.settings.width,
     height: state.project.settings.height,
     fps: state.project.settings.fps,
@@ -92,7 +93,7 @@ export function scheduleManimAutoRender(
 
   const timer = setTimeout(() => {
     debounceTimers.delete(clipId);
-    triggerManimRenderNow(clipId, 'draft');
+    triggerManimRenderNow(clipId);
   }, delayMs);
 
   debounceTimers.set(clipId, timer);
@@ -100,9 +101,10 @@ export function scheduleManimAutoRender(
 
 export async function triggerTransitionMorphRender(
   transitionId: string,
-  quality: ManimQuality = 'draft'
+  quality?: ManimQuality
 ): Promise<void> {
   if (!window.manimora) return;
+  const effectiveQuality = quality ?? useProjectStore.getState().previewRenderQuality;
   const timerKey = `trans:${transitionId}`;
   const existing = debounceTimers.get(timerKey);
   if (existing) {
@@ -133,7 +135,7 @@ export async function triggerTransitionMorphRender(
   const res = await window.manimora.renderManimClip({
     clipId: transitionId,
     code,
-    quality,
+    quality: effectiveQuality,
     width: state.project.settings.width,
     height: state.project.settings.height,
     fps: state.project.settings.fps,
@@ -165,7 +167,7 @@ export function scheduleTransitionMorphAutoRender(
 
   const timer = setTimeout(() => {
     debounceTimers.delete(timerKey);
-    triggerTransitionMorphRender(transitionId, 'draft');
+    triggerTransitionMorphRender(transitionId);
   }, explicitDelayMs);
 
   debounceTimers.set(timerKey, timer);
@@ -178,7 +180,7 @@ export async function renderAllDirtyManimClips(): Promise<void> {
   batchRunning = true;
   try {
     const state = useProjectStore.getState();
-    const quality: ManimQuality = state.playbackQuality === 'full' ? 'high' : 'draft';
+    const quality: ManimQuality = state.previewRenderQuality;
     const allManimClips = Object.values(state.project.clips)
       .filter((c) => c.kind === 'manim' && c.manim)
       .sort((a, b) => a.startTime - b.startTime);

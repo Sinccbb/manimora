@@ -24,6 +24,13 @@ import { TrackRow } from './TrackRow';
 
 export const TimelinePanel: React.FC = () => {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const timelineBodyRef = useRef<HTMLDivElement>(null);
+  const [marqueeBox, setMarqueeBox] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
   const [renameTarget, setRenameTarget] = useState<{
     clipId: string;
@@ -46,6 +53,7 @@ export const TimelinePanel: React.FC = () => {
   const snapGuideTime = useProjectStore((s) => s.snapGuideTime);
   const collabPeers = useProjectStore((s) => s.collabPeers);
   const setAutoDucking = useProjectStore((s) => s.setAutoDucking);
+  const selectClips = useProjectStore((s) => s.selectClips);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
   const selectedTransitionId = useProjectStore((s) => s.selectedTransitionId);
 
@@ -314,7 +322,75 @@ export const TimelinePanel: React.FC = () => {
         }}
         className="flex-1 overflow-auto relative bg-zinc-950"
       >
-        <div className="min-w-max relative">
+        <div
+          ref={timelineBodyRef}
+          onMouseDown={(e) => {
+            if (e.button !== 0 || !timelineBodyRef.current) return;
+            const bodyRect = timelineBodyRef.current.getBoundingClientRect();
+            const relX = e.clientX - bodyRect.left;
+            const relY = e.clientY - bodyRect.top;
+            // Only start marquee inside track lanes (past 176px header & below 28px ruler)
+            if (relX <= 176 || relY <= 28) return;
+
+            const startClientX = e.clientX;
+            const startClientY = e.clientY;
+            let moved = false;
+
+            const onMove = (ev: MouseEvent) => {
+              const dx = ev.clientX - startClientX;
+              const dy = ev.clientY - startClientY;
+              if (!moved && Math.hypot(dx, dy) < 5) return;
+              moved = true;
+
+              const curBodyRect = timelineBodyRef.current?.getBoundingClientRect();
+              if (!curBodyRect) return;
+
+              const minClientX = Math.min(startClientX, ev.clientX);
+              const maxClientX = Math.max(startClientX, ev.clientX);
+              const minClientY = Math.min(startClientY, ev.clientY);
+              const maxClientY = Math.max(startClientY, ev.clientY);
+
+              setMarqueeBox({
+                left: minClientX - curBodyRect.left,
+                top: minClientY - curBodyRect.top,
+                width: maxClientX - minClientX,
+                height: maxClientY - minClientY,
+              });
+
+              const state = useProjectStore.getState();
+              const trackEls = timelineBodyRef.current?.querySelectorAll('[data-track-id]') ?? [];
+              const hitClipIds: string[] = [];
+              trackEls.forEach((el) => {
+                const trRect = el.getBoundingClientRect();
+                if (trRect.bottom < minClientY || trRect.top > maxClientY) return;
+                const tid = (el as HTMLElement).dataset.trackId;
+                if (!tid) return;
+                const track = state.project.tracks[tid];
+                if (!track) return;
+                const tStart = Math.max(0, (minClientX - trRect.left) / state.zoom);
+                const tEnd = Math.max(0, (maxClientX - trRect.left) / state.zoom);
+                for (const cid of track.clipIds) {
+                  const c = state.project.clips[cid];
+                  if (!c) continue;
+                  if (c.startTime + c.duration >= tStart && c.startTime <= tEnd) {
+                    hitClipIds.push(cid);
+                  }
+                }
+              });
+              selectClips(hitClipIds);
+            };
+
+            const onUp = () => {
+              window.removeEventListener('mousemove', onMove);
+              window.removeEventListener('mouseup', onUp);
+              setMarqueeBox(null);
+            };
+
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+          }}
+          className="min-w-max relative"
+        >
           {/* Ruler Row */}
           <div className="flex sticky top-0 z-30 bg-zinc-900">
             <div className="w-44 shrink-0 h-7 bg-zinc-900 border-r border-b border-zinc-800 px-2.5 flex items-center text-[11px] text-zinc-500 sticky left-0 z-30">
@@ -405,6 +481,19 @@ export const TimelinePanel: React.FC = () => {
           >
             <div className="w-2.5 h-3 -ml-[4.5px] bg-rose-500 rounded-b-sm" />
           </div>
+
+          {/* Marquee Multi-Clip Selection Box */}
+          {marqueeBox && (
+            <div
+              style={{
+                left: `${marqueeBox.left}px`,
+                top: `${marqueeBox.top}px`,
+                width: `${marqueeBox.width}px`,
+                height: `${marqueeBox.height}px`,
+              }}
+              className="absolute border border-teal-400 bg-teal-500/15 rounded-sm pointer-events-none z-50"
+            />
+          )}
         </div>
       </div>
 

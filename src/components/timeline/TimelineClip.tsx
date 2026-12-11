@@ -32,11 +32,14 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
   onContextMenuClip,
 }) => {
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
+  const selectedClipIds = useProjectStore((s) => s.selectedClipIds);
   const collabPeers = useProjectStore((s) => s.collabPeers);
   const selectClip = useProjectStore((s) => s.selectClip);
+  const selectClips = useProjectStore((s) => s.selectClips);
   const setPlayheadTime = useProjectStore((s) => s.setPlayheadTime);
   const pushHistory = useProjectStore((s) => s.pushHistory);
   const moveClip = useProjectStore((s) => s.moveClip);
+  const moveClipsGroup = useProjectStore((s) => s.moveClipsGroup);
   const trimClip = useProjectStore((s) => s.trimClip);
   const moveKeyframe = useProjectStore((s) => s.moveKeyframe);
   const deleteKeyframe = useProjectStore((s) => s.deleteKeyframe);
@@ -46,7 +49,7 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
 
   const [dragHint, setDragHint] = React.useState<{ xPct: number; label: string } | null>(null);
 
-  const isSelected = selectedClipId === clip.id;
+  const isSelected = selectedClipIds.includes(clip.id) || selectedClipId === clip.id;
   const left = clip.startTime * zoom;
   const width = Math.max(12, clip.duration * zoom);
 
@@ -91,12 +94,34 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
 
   const startDragMove = (e: React.MouseEvent) => {
     e.stopPropagation();
-    selectClip(clip.id);
+    const initState = useProjectStore.getState();
+    const isGroupDrag =
+      initState.selectedClipIds.length > 1 &&
+      initState.selectedClipIds.includes(clip.id);
+
+    if (e.shiftKey) {
+      const next = initState.selectedClipIds.includes(clip.id)
+        ? initState.selectedClipIds.filter((id) => id !== clip.id)
+        : [...initState.selectedClipIds, clip.id];
+      selectClips(next);
+      return;
+    }
+
+    if (!isGroupDrag) {
+      selectClip(clip.id);
+    }
     if (locked) return;
 
     const startX = e.clientX;
     const initialStart = clip.startTime;
-    const initState = useProjectStore.getState();
+    const groupClipIds = isGroupDrag ? [...initState.selectedClipIds] : [];
+    const groupInitialStarts: Record<string, number> = {};
+    for (const gid of groupClipIds) {
+      const gc = initState.project.clips[gid];
+      if (gc) groupInitialStarts[gid] = gc.startTime;
+    }
+    let lastAppliedGroupDelta = 0;
+
     const gluedPeers = getGluedPeerIds(initState, clip.id);
     let chainMinStart = initialStart;
     let chainMaxEnd = initialStart + clip.duration;
@@ -118,6 +143,14 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
         pushed = true;
       }
       if (!pushed) return;
+
+      if (isGroupDrag) {
+        const rawDelta = dx / zoom;
+        const stepDelta = rawDelta - lastAppliedGroupDelta;
+        lastAppliedGroupDelta = rawDelta;
+        moveClipsGroup(groupClipIds, stepDelta, false);
+        return;
+      }
 
       const state = useProjectStore.getState();
       let candidateStart = Math.max(0, initialStart + dx / zoom);

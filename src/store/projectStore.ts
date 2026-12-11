@@ -46,10 +46,12 @@ interface ProjectStoreState {
   zoom: number;
   snapEnabled: boolean;
   playbackQuality: 'draft' | 'full';
+  previewRenderQuality: 'draft' | 'high';
   layoutMode: WorkspaceLayoutMode;
   renderMode: 'auto' | 'manual';
   autoRenderIntervalSec: number;
   selectedClipId: string | null;
+  selectedClipIds: string[];
   selectedTransitionId: string | null;
   selectedTrackId: string | null;
   snapGuideTime: number | null;
@@ -62,11 +64,13 @@ interface ProjectStoreState {
   setSnapEnabled: (enabled: boolean) => void;
   setSnapGuideTime: (time: number | null) => void;
   setPlaybackQuality: (quality: 'draft' | 'full') => void;
+  setPreviewRenderQuality: (quality: 'draft' | 'high') => void;
   setLayoutMode: (mode: WorkspaceLayoutMode) => void;
   setRenderMode: (mode: 'auto' | 'manual') => void;
   setAutoRenderIntervalSec: (seconds: number) => void;
   updateAllScenes: () => Promise<void>;
   selectClip: (clipId: string | null) => void;
+  selectClips: (clipIds: string[]) => void;
   selectTransition: (transitionId: string | null) => void;
   selectTrack: (trackId: string | null) => void;
 
@@ -159,6 +163,11 @@ interface ProjectStoreState {
     clipId: string,
     targetTrackId: string,
     newStartTime: number,
+    recordHistory?: boolean
+  ) => void;
+  moveClipsGroup: (
+    clipIds: string[],
+    deltaSeconds: number,
     recordHistory?: boolean
   ) => void;
   trimClip: (
@@ -651,10 +660,12 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   zoom: 40,
   snapEnabled: true,
   playbackQuality: 'draft',
+  previewRenderQuality: 'draft',
   layoutMode: 'auto',
   renderMode: 'auto',
   autoRenderIntervalSec: 2,
   selectedClipId: null,
+  selectedClipIds: [],
   selectedTransitionId: null,
   selectedTrackId: null,
   snapGuideTime: null,
@@ -672,6 +683,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   setSnapEnabled: (snapEnabled) => set({ snapEnabled }),
   setSnapGuideTime: (snapGuideTime) => set({ snapGuideTime }),
   setPlaybackQuality: (playbackQuality) => set({ playbackQuality }),
+  setPreviewRenderQuality: (previewRenderQuality) => set({ previewRenderQuality }),
   setLayoutMode: (layoutMode) => set({ layoutMode }),
   setRenderMode: (renderMode) => set({ renderMode }),
   setAutoRenderIntervalSec: (seconds) =>
@@ -687,7 +699,14 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   selectClip: (selectedClipId) =>
     set((s) => ({
       selectedClipId,
+      selectedClipIds: selectedClipId ? [selectedClipId] : [],
       selectedTransitionId: selectedClipId ? null : s.selectedTransitionId,
+    })),
+  selectClips: (clipIds) =>
+    set((s) => ({
+      selectedClipIds: clipIds,
+      selectedClipId: clipIds[0] ?? null,
+      selectedTransitionId: clipIds.length > 0 ? null : s.selectedTransitionId,
     })),
   selectTransition: (selectedTransitionId) =>
     set((s) => ({
@@ -2006,31 +2025,82 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
       return { ...patch, selectedClipId: newestClipId };
     }),
 
+  moveClipsGroup: (clipIds, deltaSeconds, recordHistory = true) =>
+    set((s) =>
+      withHistory(
+        s,
+        (proj) => {
+          if (clipIds.length === 0 || Math.abs(deltaSeconds) < 0.0001) return proj;
+          const validIds = clipIds.filter((id) => {
+            const c = proj.clips[id];
+            return c && !proj.tracks[c.trackId]?.locked;
+          });
+          if (validIds.length === 0) return proj;
+
+          const minStart = Math.min(
+            ...validIds.map((id) => proj.clips[id].startTime)
+          );
+          const clampedDelta = Math.max(-minStart, deltaSeconds);
+          if (Math.abs(clampedDelta) < 0.0001) return proj;
+
+          const nextClips = { ...proj.clips };
+          for (const id of validIds) {
+            const c = nextClips[id];
+            nextClips[id] = {
+              ...c,
+              startTime: Math.max(0, Math.round((c.startTime + clampedDelta) * 1000) / 1000),
+            };
+          }
+          const nextProj: ProjectData = { ...proj, clips: nextClips };
+          nextProj.settings = {
+            ...proj.settings,
+            duration: recomputeProjectDuration(nextProj),
+          };
+          return nextProj;
+        },
+        recordHistory
+      )
+    ),
+
   deleteClip: (explicitClipId) =>
     set((s) => {
-      const targetId = explicitClipId ?? s.selectedClipId;
-      if (!targetId) return {};
+      const targetIds = explicitClipId
+        ? [explicitClipId]
+        : s.selectedClipIds.length > 0
+          ? s.selectedClipIds
+          : s.selectedClipId
+            ? [s.selectedClipId]
+            : [];
+      if (targetIds.length === 0) return {};
+      const targetSet = new Set(targetIds);
       const patch = withHistory(s, (proj) => {
-        const clip = proj.clips[targetId];
-        if (!clip) return proj;
-        const track = proj.tracks[clip.trackId];
-        if (track?.locked) return proj;
-
         const nextClips = { ...proj.clips };
-        delete nextClips[targetId];
-
         const nextTracks = { ...proj.tracks };
-        if (track) {
-          nextTracks[clip.trackId] = {
-            ...track,
-            clipIds: track.clipIds.filter((id) => id !== targetId),
-          };
+        let changed = false;
+
+        for (const tid of targetIds) {
+          const clip = nextClips[tid];
+          if (!clip) continue;
+          const track = nextTracks[clip.trackId];
+          if (track?.locked) continue;
+          delete nextClips[tid];
+          if (track) {
+            nextTracks[clip.trackId] = {
+              ...track,
+              clipIds: track.clipIds.filter((id) => id !== tid),
+            };
+          }
+          changed = true;
         }
+        if (!changed) return proj;
 
         const nextTransitions = { ...(proj.transitions ?? {}) };
-        for (const [tid, tr] of Object.entries(nextTransitions)) {
-          if (tr.leftClipId === targetId || tr.rightClipId === targetId) {
-            delete nextTransitions[tid];
+        for (const [trId, tr] of Object.entries(nextTransitions)) {
+          if (
+            (tr.leftClipId && targetSet.has(tr.leftClipId)) ||
+            (tr.rightClipId && targetSet.has(tr.rightClipId))
+          ) {
+            delete nextTransitions[trId];
           }
         }
 
@@ -2041,9 +2111,11 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
           transitions: nextTransitions,
         };
       });
+      const remaining = s.selectedClipIds.filter((id) => !targetSet.has(id));
       return {
         ...patch,
-        selectedClipId: s.selectedClipId === targetId ? null : s.selectedClipId,
+        selectedClipIds: remaining,
+        selectedClipId: remaining[0] ?? null,
       };
     }),
 

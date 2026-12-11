@@ -18,6 +18,15 @@ function getCacheDir(): string {
   return path.join(app.getPath('userData'), 'manimora-cache');
 }
 
+function getPartialMediaDir(clipId: string, quality: ManimQuality): string {
+  const safeId = clipId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return path.join(
+    app.getPath('userData'),
+    'manimora-partial-cache',
+    `${safeId}_${quality}`
+  );
+}
+
 function detectSceneName(code: string): string | null {
   const match = code.match(/class\s+([A-Za-z_][A-Za-z0-9_]*)\s*\([^)]*Scene[^)]*\)\s*:/);
   return match ? match[1] : null;
@@ -250,19 +259,27 @@ async function computeContentBounds(
   });
 }
 
-async function findRenderedVideo(dir: string): Promise<string | null> {
+async function findRenderedVideo(
+  dir: string,
+  preferredName?: string
+): Promise<string | null> {
   const entries = await fs.readdir(dir, { withFileTypes: true });
+  let fallback: string | null = null;
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (entry.name === 'partial_movie_files') continue;
-      const found = await findRenderedVideo(full);
-      if (found) return found;
+      const found = await findRenderedVideo(full, preferredName);
+      if (found) {
+        if (!preferredName || path.basename(found) === preferredName) return found;
+        fallback = fallback ?? found;
+      }
     } else if (entry.isFile() && /\.(webm|mov|mp4)$/i.test(entry.name)) {
-      return full;
+      if (preferredName && entry.name === preferredName) return full;
+      fallback = fallback ?? full;
     }
   }
-  return null;
+  return fallback;
 }
 
 export async function renderManimClip(
@@ -323,10 +340,12 @@ export async function renderManimClip(
   }
 
   const workDir = path.join(os.tmpdir(), `manimora_work_${crypto.randomUUID()}`);
-  const mediaDir = path.join(workDir, 'media');
+  const mediaDir = getPartialMediaDir(req.clipId, req.quality);
   const scriptPath = path.join(workDir, 'scene.py');
+  const outputFileName = `out_${hash}.webm`;
 
   await fs.mkdir(workDir, { recursive: true });
+  await fs.mkdir(mediaDir, { recursive: true });
   await fs.writeFile(scriptPath, script, 'utf-8');
 
   const qualityFlag = req.quality === 'draft' ? '-ql' : '-qh';
@@ -337,9 +356,10 @@ export async function renderManimClip(
     '-t',
     '--format=webm',
     qualityFlag,
+    '-o',
+    outputFileName,
     '--media_dir',
     mediaDir,
-    '--disable_caching',
   ];
 
   onProgress(5, 'Starting Manim...');
@@ -428,7 +448,7 @@ export async function renderManimClip(
       }
 
       try {
-        const rendered = await findRenderedVideo(mediaDir);
+        const rendered = await findRenderedVideo(mediaDir, outputFileName);
         if (!rendered) {
           throw new Error('Manim completed but no output video file was found.');
         }
