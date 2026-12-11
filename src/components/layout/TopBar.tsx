@@ -22,10 +22,10 @@ import { CollabModal } from '../collab/CollabModal';
 import { ExportModal } from '../export/ExportModal';
 
 const ASPECT_PRESETS = [
-  { label: '9:16 TikTok', width: 1080, height: 1920 },
-  { label: '3:4 Edu (1440×1920)', width: 1440, height: 1920 },
-  { label: '3:4 (1080×1440)', width: 1080, height: 1440 },
-  { label: '16:9 YouTube', width: 1920, height: 1080 },
+  { label: '9:16', title: '9:16 TikTok / Reels (1080×1920)', width: 1080, height: 1920 },
+  { label: '3:4 Edu', title: '3:4 Edu (1440×1920)', width: 1440, height: 1920 },
+  { label: '3:4', title: '3:4 Portrait (1080×1440)', width: 1080, height: 1440 },
+  { label: '16:9', title: '16:9 YouTube (1920×1080)', width: 1920, height: 1080 },
 ];
 
 interface TopBarProps {
@@ -115,8 +115,8 @@ export const TopBar: React.FC<TopBarProps> = ({ onGoHome }) => {
 
   return (
     <>
-      <header className="h-11 bg-zinc-900 border-b border-zinc-800 px-3 flex items-center justify-between select-none shrink-0 gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      <header className="min-h-11 bg-zinc-900 border-b border-zinc-800 px-3 py-1 flex flex-wrap items-center justify-between select-none shrink-0 gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <div className="flex items-center gap-2 shrink-0">
             <img
               src="./icon.png"
@@ -221,11 +221,12 @@ export const TopBar: React.FC<TopBarProps> = ({ onGoHome }) => {
               return (
                 <button
                   key={ap.label}
+                  title={ap.title}
                   onClick={() => {
                     setShowCustomRatio(false);
                     setAspectRatio(ap.width, ap.height);
                   }}
-                  className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                  className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-teal-500 text-zinc-950'
                       : 'text-zinc-400 hover:text-zinc-200'
@@ -304,7 +305,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onGoHome }) => {
           <button
             onClick={toggleLayout}
             title="Toggle Vertical Right Preview vs Standard Layout"
-            className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 transition-colors ${
+            className={`px-2 py-1 rounded-lg border text-[11px] font-medium flex items-center gap-1 transition-colors whitespace-nowrap ${
               effectiveVerticalLayout
                 ? 'border-teal-500/40 bg-teal-500/15 text-teal-300'
                 : 'border-zinc-700 bg-zinc-800/80 text-zinc-300 hover:text-white'
@@ -315,7 +316,9 @@ export const TopBar: React.FC<TopBarProps> = ({ onGoHome }) => {
             ) : (
               <LayoutPanelLeft className="w-3.5 h-3.5" />
             )}
-            Layout: {effectiveVerticalLayout ? 'Vertical Split' : 'Standard'}
+            <span className="hidden xl:inline">
+              {effectiveVerticalLayout ? 'Vertical' : 'Standard'}
+            </span>
           </button>
         </div>
 
@@ -353,17 +356,21 @@ export const TopBar: React.FC<TopBarProps> = ({ onGoHome }) => {
 
           <button
             onClick={() => setShowCollab(true)}
-            title="Mabar / Live Collab (No Account)"
-            className={`px-2.5 py-1 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+            title={
+              collabStatus === 'offline'
+                ? 'Edit Bareng / Live Collab'
+                : `Live Collab (${collabPeerCount + 1} online)`
+            }
+            className={`relative w-7 h-7 rounded-full border flex items-center justify-center transition-colors shrink-0 ${
               collabStatus !== 'offline'
-                ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300'
                 : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-200'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            {collabStatus === 'offline'
-              ? 'Mabar'
-              : `${collabStatus === 'hosting' ? 'Host' : 'Live'} (${collabPeerCount + 1})`}
+            {collabStatus !== 'offline' && (
+              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-zinc-900" />
+            )}
           </button>
 
           <button

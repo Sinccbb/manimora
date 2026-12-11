@@ -49,13 +49,20 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 720,
     backgroundColor: '#09090b',
-    title: 'Manimora by Sinccbb (Limath)',
+    title: 'Manimora',
     icon: iconPath,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
   });
 
   if (

@@ -716,12 +716,12 @@ export const PreviewMonitorPanel: React.FC = () => {
           : 'h-full bg-zinc-950 flex flex-col min-w-0 select-none'
       }
     >
-      <div className="h-8 px-3 border-b border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400 shrink-0 gap-2">
-        <span className="truncate">
+      <div className="min-h-9 px-3 py-1.5 border-b border-zinc-800/80 flex flex-wrap items-center justify-between text-xs text-zinc-400 shrink-0 gap-x-3 gap-y-1.5">
+        <span className="truncate font-medium text-zinc-300">
           Preview ({project.settings.width}×{project.settings.height} @{' '}
           {project.settings.fps}fps)
         </span>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Auto | Manual Render Mode */}
           <div className="flex items-center gap-0.5 bg-zinc-900 p-0.5 rounded border border-zinc-800">
             <button
@@ -782,7 +782,7 @@ export const PreviewMonitorPanel: React.FC = () => {
                 <RefreshCw
                   className={`w-3 h-3 ${isAnyRendering ? 'animate-spin' : ''}`}
                 />
-                {isAnyRendering ? 'Rendering...' : 'Update All Scene'}
+                {isAnyRendering ? 'Rendering...' : 'Update All'}
               </button>
             );
           })()}
@@ -903,7 +903,7 @@ export const PreviewMonitorPanel: React.FC = () => {
             }`}
           >
             <Smartphone className="w-3 h-3" />
-            Safe Zone
+            Safe
           </button>
 
           <button

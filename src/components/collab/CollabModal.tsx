@@ -94,7 +94,7 @@ export const CollabModal: React.FC<CollabModalProps> = ({ open, onClose }) => {
                 setNickname(e.target.value);
                 setSavedCollabNickname(e.target.value);
               }}
-              placeholder="e.g. Sinccbb"
+              placeholder="e.g. Creator"
               className="w-full px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 disabled:opacity-60 focus:outline-none focus:border-teal-500"
             />
           </label>

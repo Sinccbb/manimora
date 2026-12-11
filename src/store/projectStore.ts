@@ -644,6 +644,45 @@ function restoreClipEdgeAfterMorph(
   return { clip, changed: false };
 }
 
+function resolveNonOverlappingStart(
+  otherClips: TimelineClip[],
+  desiredStart: number,
+  blockDuration: number
+): number {
+  const EPS = 0.002;
+  const start = Math.max(0, desiredStart);
+  const sorted = [...otherClips].sort((a, b) => a.startTime - b.startTime);
+
+  const hasOverlap = (candStart: number): boolean => {
+    const candEnd = candStart + blockDuration;
+    return sorted.some(
+      (o) => candStart < o.startTime + o.duration - EPS && candEnd > o.startTime + EPS
+    );
+  };
+
+  if (!hasOverlap(start)) return start;
+
+  const candidates: number[] = [0];
+  for (const o of sorted) {
+    if (o.startTime - blockDuration >= 0) {
+      candidates.push(Math.round((o.startTime - blockDuration) * 1000) / 1000);
+    }
+    candidates.push(Math.round((o.startTime + o.duration) * 1000) / 1000);
+  }
+
+  let best = start;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const cand of candidates) {
+    if (cand < 0 || hasOverlap(cand)) continue;
+    const dist = Math.abs(cand - start);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = cand;
+    }
+  }
+  return bestDist < Number.POSITIVE_INFINITY ? best : start;
+}
+
 export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   project: createDefaultProject(),
   filePath: null,
@@ -1846,11 +1885,29 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
           if (!sourceTrack || sourceTrack.locked) return proj;
 
           const headClip = proj.clips[chain[0]] ?? clip;
+          const tailClip = proj.clips[chain[chain.length - 1]] ?? clip;
+          const chainSpan = Math.max(
+            0.1,
+            tailClip.startTime + tailClip.duration - headClip.startTime
+          );
           const rawDelta = newStartTime - clip.startTime;
           const clampedDelta = Math.max(-headClip.startTime, rawDelta);
+          const desiredHeadStart = Math.max(0, headClip.startTime + clampedDelta);
+          const chainSet = new Set(chain);
+
+          const otherTrackClips = resolvedTrack.clipIds
+            .filter((id) => !chainSet.has(id))
+            .map((id) => proj.clips[id])
+            .filter((c): c is TimelineClip => Boolean(c));
+
+          const resolvedHeadStart = resolveNonOverlappingStart(
+            otherTrackClips,
+            desiredHeadStart,
+            chainSpan
+          );
+          const finalDelta = resolvedHeadStart - headClip.startTime;
 
           const nextClips = { ...proj.clips };
-          const chainSet = new Set(chain);
 
           for (const cid of chain) {
             const c = nextClips[cid];
@@ -1858,7 +1915,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
             nextClips[cid] = {
               ...c,
               trackId: effectiveTrackId,
-              startTime: Math.max(0, Math.round((c.startTime + clampedDelta) * 1000) / 1000),
+              startTime: Math.max(0, Math.round((c.startTime + finalDelta) * 1000) / 1000),
             };
           }
 
@@ -1883,7 +1940,7 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
               nextTransitions[tid] = {
                 ...tr,
                 trackId: effectiveTrackId,
-                startTime: Math.max(0, Math.round((tr.startTime + clampedDelta) * 1000) / 1000),
+                startTime: Math.max(0, Math.round((tr.startTime + finalDelta) * 1000) / 1000),
               };
             }
           }
@@ -1925,17 +1982,36 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
           let nextDuration = clip.duration;
           let nextSourceIn = clip.sourceIn;
 
+          const chain = getGluedChain(proj, clipId);
+          const chainSet = new Set(chain);
+          const otherTrackClips = track.clipIds
+            .filter((id) => !chainSet.has(id))
+            .map((id) => proj.clips[id])
+            .filter((c): c is TimelineClip => Boolean(c));
+          const prevEnd = otherTrackClips
+            .filter((o) => o.startTime + o.duration <= clip.startTime + 0.002)
+            .reduce((max, o) => Math.max(max, o.startTime + o.duration), 0);
+          const nextClipStart = otherTrackClips
+            .filter((o) => o.startTime >= clip.startTime + clip.duration - 0.002)
+            .reduce(
+              (min, o) => Math.min(min, o.startTime),
+              Number.POSITIVE_INFINITY
+            );
+
           if (edge === 'left') {
             const maxDelta = clip.duration - MIN_CLIP_DURATION;
-            const minDelta = Math.max(-clip.startTime, -clip.sourceIn);
+            const minDelta = Math.max(-(clip.startTime - prevEnd), -clip.sourceIn);
             const applied = clamp(deltaSeconds, minDelta, maxDelta);
             nextStart = clip.startTime + applied;
             nextDuration = clip.duration - applied;
             nextSourceIn = clip.sourceIn + applied;
           } else {
-            const maxExtend = maxSourceDuration - (clip.sourceIn + clip.duration);
+            const maxExtend = Math.min(
+              maxSourceDuration - (clip.sourceIn + clip.duration),
+              nextClipStart - (clip.startTime + clip.duration)
+            );
             const minDelta = -(clip.duration - MIN_CLIP_DURATION);
-            const applied = clamp(deltaSeconds, minDelta, maxExtend);
+            const applied = clamp(deltaSeconds, minDelta, Math.max(minDelta, maxExtend));
             nextDuration = clip.duration + applied;
           }
 

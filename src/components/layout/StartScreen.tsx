@@ -113,9 +113,6 @@ export const StartScreen: React.FC<StartScreenProps> = ({
             <span className="font-semibold text-sm tracking-tight text-white">
               Manimora
             </span>
-            <span className="ml-2 text-[11px] text-zinc-400">
-              by Sinccbb (Limath)
-            </span>
           </div>
         </div>
         <span className="text-[11px] text-zinc-500">
@@ -363,6 +360,91 @@ export const StartScreen: React.FC<StartScreenProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Footer Social Links */}
+          <footer className="pt-6 pb-2 flex flex-col items-center justify-center gap-2.5">
+            <span
+              style={{ fontFamily: "'Cascadia Code', Consolas, monospace" }}
+              className="text-[11px] text-zinc-400 tracking-wide"
+            >
+              Follow me on :D
+            </span>
+            <div className="flex items-center justify-center gap-3.5">
+              {/* Instagram @sinccbb */}
+              <a
+                href="https://www.instagram.com/sinccbb/"
+                target="_blank"
+                rel="noreferrer"
+                title="Instagram (@sinccbb)"
+                aria-label="Instagram @sinccbb"
+                className="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-pink-500/60 text-zinc-400 hover:text-pink-400 flex items-center justify-center transition-colors"
+              >
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                  <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                  <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+                </svg>
+              </a>
+
+              {/* Instagram @limath.story */}
+              <a
+                href="https://www.instagram.com/limath.story"
+                target="_blank"
+                rel="noreferrer"
+                title="Instagram (@limath.story)"
+                aria-label="Instagram @limath.story"
+                className="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-teal-400/60 text-zinc-400 hover:text-teal-300 flex items-center justify-center transition-colors"
+              >
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                  <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                  <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+                </svg>
+              </a>
+
+              {/* Itch.io */}
+              <a
+                href="https://sinccbb.itch.io/"
+                target="_blank"
+                rel="noreferrer"
+                title="Itch.io (sinccbb.itch.io)"
+                aria-label="Itch.io"
+                className="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-rose-500/60 text-zinc-400 hover:text-rose-400 flex items-center justify-center transition-colors"
+              >
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="currentColor">
+                  <path d="M3.13 4.3A2 2 0 0 0 2 6.08V8.5a2.3 2.3 0 0 0 2.3 2.3c.88 0 1.64-.5 2.02-1.23A2.3 2.3 0 0 0 8.34 10.8c.9 0 1.67-.52 2.04-1.28.37.76 1.14 1.28 2.04 1.28s1.67-.52 2.04-1.28c.37.76 1.14 1.28 2.04 1.28a2.3 2.3 0 0 0 2.02-1.23c.38.73 1.14 1.23 2.02 1.23A2.3 2.3 0 0 0 22 8.5V6.08a2 2 0 0 0-1.13-1.78L18.5 3h-13L3.13 4.3ZM5 12.3v6.2A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-6.2a3.3 3.3 0 0 1-2.5-.9 3.3 3.3 0 0 1-2.1 1 3.3 3.3 0 0 1-2.4-1 3.3 3.3 0 0 1-2.4 1 3.3 3.3 0 0 1-2.1-1 3.3 3.3 0 0 1-2.5.9Zm4.5 2.2h1.5v1.5h2v-1.5h1.5V16h1.5v1.5h-1.5V19h-5v-1.5H8V16h1.5v-1.5Z" />
+                </svg>
+              </a>
+
+              {/* LinkedIn */}
+              <a
+                href="https://www.linkedin.com/in/imananda-maula-linas-955a71429/"
+                target="_blank"
+                rel="noreferrer"
+                title="LinkedIn (Imananda Maula Linas)"
+                aria-label="LinkedIn"
+                className="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-sky-500/60 text-zinc-400 hover:text-sky-400 flex items-center justify-center transition-colors"
+              >
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="currentColor">
+                  <path d="M6.94 8.5H3.56V19.5H6.94V8.5ZM5.25 3.5C4.14 3.5 3.25 4.39 3.25 5.5C3.25 6.6 4.14 7.5 5.25 7.5C6.35 7.5 7.25 6.6 7.25 5.5C7.25 4.39 6.35 3.5 5.25 3.5ZM20.44 13.02C20.44 9.88 18.76 8.22 16.16 8.22C14.37 8.22 13.48 9.21 13.02 9.93V8.5H9.65C9.7 9.48 9.65 19.5 9.65 19.5H13.02V13.36C13.02 13.02 13.05 12.69 13.15 12.45C13.42 11.78 14.03 11.09 15.07 11.09C16.41 11.09 17.06 12.11 17.06 13.6V19.5H20.44V13.02Z" />
+                </svg>
+              </a>
+
+              {/* GitHub */}
+              <a
+                href="https://github.com/Sinccbb"
+                target="_blank"
+                rel="noreferrer"
+                title="GitHub (Sinccbb)"
+                aria-label="GitHub"
+                className="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-400/60 text-zinc-400 hover:text-white flex items-center justify-center transition-colors"
+              >
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="currentColor">
+                  <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+                </svg>
+              </a>
+            </div>
+          </footer>
         </div>
       </main>
     </div>
