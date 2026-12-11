@@ -384,6 +384,10 @@ export const TimelinePanel: React.FC = () => {
               window.removeEventListener('mousemove', onMove);
               window.removeEventListener('mouseup', onUp);
               setMarqueeBox(null);
+              if (!moved) {
+                selectClip(null);
+                selectTransition(null);
+              }
             };
 
             window.addEventListener('mousemove', onMove);
