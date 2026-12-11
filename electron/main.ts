@@ -2,6 +2,11 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'elect
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import {
+  getCollabHostInfo,
+  startCollabHost,
+  stopCollabHost,
+} from './collabServer';
 import { cancelExport, exportProjectToMp4 } from './exporter';
 import {
   fixManimViaGemini,
@@ -386,6 +391,18 @@ app.whenReady().then(() => {
 
   ipcMain.handle('ai:load-config', async () => {
     return loadSavedAIConfig();
+  });
+
+  ipcMain.handle('collab:start-host', async () => {
+    return startCollabHost();
+  });
+
+  ipcMain.handle('collab:stop-host', async () => {
+    return stopCollabHost();
+  });
+
+  ipcMain.handle('collab:get-host-info', async () => {
+    return getCollabHostInfo();
   });
 
   ipcMain.handle(

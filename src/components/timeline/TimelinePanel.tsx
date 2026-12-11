@@ -44,6 +44,7 @@ export const TimelinePanel: React.FC = () => {
   const zoom = useProjectStore((s) => s.zoom);
   const snapEnabled = useProjectStore((s) => s.snapEnabled);
   const snapGuideTime = useProjectStore((s) => s.snapGuideTime);
+  const collabPeers = useProjectStore((s) => s.collabPeers);
   const setAutoDucking = useProjectStore((s) => s.setAutoDucking);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
   const selectedTransitionId = useProjectStore((s) => s.selectedTransitionId);
@@ -377,6 +378,25 @@ export const TimelinePanel: React.FC = () => {
               className="absolute top-0 bottom-0 w-px bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.9)] pointer-events-none z-40"
             />
           )}
+
+          {/* Remote Peer Playheads */}
+          {Object.values(collabPeers).map((peer) => (
+            <div
+              key={`rplay_${peer.peerId}`}
+              style={{
+                left: `${176 + peer.playheadTime * zoom}px`,
+                borderColor: peer.color,
+              }}
+              className="absolute top-0 bottom-0 w-px border-l-2 border-dashed pointer-events-none z-35"
+            >
+              <div
+                style={{ backgroundColor: peer.color }}
+                className="px-1 py-0 text-[9px] font-bold text-zinc-950 rounded-b-sm whitespace-nowrap -ml-1"
+              >
+                {peer.name}
+              </div>
+            </div>
+          ))}
 
           {/* Playhead Line */}
           <div

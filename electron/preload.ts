@@ -62,6 +62,9 @@ const api: ElectronAPI = {
   aiFixManim: (req: AIFixRequest) => ipcRenderer.invoke('ai:fix', req),
   aiHasEnvKey: () => ipcRenderer.invoke('ai:has-env-key'),
   aiLoadConfig: () => ipcRenderer.invoke('ai:load-config'),
+  startCollabHost: () => ipcRenderer.invoke('collab:start-host'),
+  stopCollabHost: () => ipcRenderer.invoke('collab:stop-host'),
+  getCollabHostInfo: () => ipcRenderer.invoke('collab:get-host-info'),
   aiSaveConfig: (cfg: { apiKey: string; model: string }) =>
     ipcRenderer.invoke('ai:save-config', cfg),
   aiTestKey: (cfg: { apiKey?: string; model?: string }) =>

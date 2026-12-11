@@ -13,10 +13,12 @@ import {
   SaveAll,
   SlidersHorizontal,
   Undo2,
+  Users,
   X,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore';
 import { validateProjectData } from '../../utils/projectIO';
+import { CollabModal } from '../collab/CollabModal';
 import { ExportModal } from '../export/ExportModal';
 
 const ASPECT_PRESETS = [
@@ -32,6 +34,7 @@ interface TopBarProps {
 
 export const TopBar: React.FC<TopBarProps> = ({ onGoHome }) => {
   const [showExport, setShowExport] = useState(false);
+  const [showCollab, setShowCollab] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showCustomRatio, setShowCustomRatio] = useState(false);
   const [customW, setCustomW] = useState(1080);
@@ -43,6 +46,8 @@ export const TopBar: React.FC<TopBarProps> = ({ onGoHome }) => {
   const pastCount = useProjectStore((s) => s.past.length);
   const futureCount = useProjectStore((s) => s.future.length);
   const capabilities = useProjectStore((s) => s.capabilities);
+  const collabStatus = useProjectStore((s) => s.collabStatus);
+  const collabPeerCount = useProjectStore((s) => Object.keys(s.collabPeers).length);
   const layoutMode = useProjectStore((s) => s.layoutMode);
 
   const newProject = useProjectStore((s) => s.newProject);
@@ -347,6 +352,21 @@ export const TopBar: React.FC<TopBarProps> = ({ onGoHome }) => {
           )}
 
           <button
+            onClick={() => setShowCollab(true)}
+            title="Mabar / Live Collab (No Account)"
+            className={`px-2.5 py-1 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors ${
+              collabStatus !== 'offline'
+                ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-200'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            {collabStatus === 'offline'
+              ? 'Mabar'
+              : `${collabStatus === 'hosting' ? 'Host' : 'Live'} (${collabPeerCount + 1})`}
+          </button>
+
+          <button
             onClick={() => setShowHelp(true)}
             title="Beginner Guide & Keyboard Shortcuts"
             className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors"
@@ -365,6 +385,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onGoHome }) => {
       </header>
 
       {showExport && <ExportModal onClose={() => setShowExport(false)} />}
+      <CollabModal open={showCollab} onClose={() => setShowCollab(false)} />
 
       {showHelp && (
         <div

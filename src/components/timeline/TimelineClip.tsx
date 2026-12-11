@@ -32,6 +32,7 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
   onContextMenuClip,
 }) => {
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
+  const collabPeers = useProjectStore((s) => s.collabPeers);
   const selectClip = useProjectStore((s) => s.selectClip);
   const setPlayheadTime = useProjectStore((s) => s.setPlayheadTime);
   const pushHistory = useProjectStore((s) => s.pushHistory);
@@ -403,6 +404,9 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
   const isOutGlued = Object.values(allTransitions).some(
     (tr) => tr.placement === 'between' && tr.leftClipId === clip.id
   );
+  const remoteEditor = Object.values(collabPeers).find(
+    (p) => p.selectedClipId === clip.id
+  );
 
   const hasThreePhaseTiming =
     clip.kind === 'manim' &&
@@ -440,7 +444,13 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
         selectClip(clip.id);
         onContextMenuClip(e, clip.id);
       }}
-      style={{ left: `${left}px`, width: `${width}px` }}
+      style={{
+        left: `${left}px`,
+        width: `${width}px`,
+        ...(remoteEditor
+          ? { boxShadow: `0 0 0 2px ${remoteEditor.color}` }
+          : {}),
+      }}
       className={`absolute top-1 bottom-1 rounded border select-none flex items-center overflow-visible cursor-grab active:cursor-grabbing ${
         KIND_STYLES[clip.kind]
       } ${clip.disabled ? 'opacity-40 grayscale' : ''} ${
@@ -449,6 +459,14 @@ export const TimelineClip: React.FC<TimelineClipProps> = ({
           : 'hover:brightness-110'
       }`}
     >
+      {remoteEditor && (
+        <div
+          style={{ backgroundColor: remoteEditor.color }}
+          className="absolute -top-3.5 right-1 z-30 px-1.5 py-0 rounded text-[9px] font-bold text-zinc-950 shadow pointer-events-none whitespace-nowrap"
+        >
+          {remoteEditor.name}
+        </div>
+      )}
       {/* Left Trim Handle */}
       <div
         onMouseDown={(e) => startTrim(e, 'left')}

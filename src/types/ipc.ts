@@ -127,6 +127,16 @@ export interface AutosaveLoadResult {
   updatedAt?: number;
 }
 
+export interface CollabHostInfo {
+  running: boolean;
+  roomCode: string;
+  wsUrl: string;
+  localWsUrl: string;
+  port: number;
+  pin: string;
+  peerCount: number;
+}
+
 export interface ElectronAPI {
   openMediaDialog: () => Promise<OpenMediaResult>;
   saveProjectDialog: (
@@ -166,6 +176,10 @@ export interface ElectronAPI {
   aiLoadConfig: () => Promise<AISavedConfig>;
   aiSaveConfig: (cfg: { apiKey: string; model: string }) => Promise<AISavedConfig>;
   aiTestKey: (cfg: { apiKey?: string; model?: string }) => Promise<AITestResult>;
+
+  startCollabHost: () => Promise<CollabHostInfo>;
+  stopCollabHost: () => Promise<void>;
+  getCollabHostInfo: () => Promise<CollabHostInfo | null>;
 }
 
 declare global {

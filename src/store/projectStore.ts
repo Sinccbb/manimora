@@ -213,6 +213,30 @@ interface ProjectStoreState {
     clipId: string,
     patch: Partial<TextOverlayConfig>
   ) => void;
+
+  // Lightweight Mabar / Collab state
+  collabStatus: 'offline' | 'hosting' | 'joined';
+  collabRoomCode: string | null;
+  collabPeers: Record<string, CollabPeerPresence>;
+  lastChangeFromRemote: boolean;
+  setCollabSession: (patch: {
+    collabStatus?: 'offline' | 'hosting' | 'joined';
+    collabRoomCode?: string | null;
+    collabPeers?: Record<string, CollabPeerPresence>;
+  }) => void;
+  upsertCollabPeer: (peer: CollabPeerPresence) => void;
+  removeCollabPeer: (peerId: string) => void;
+  applyRemoteProjectSync: (remoteProject: ProjectData) => string[];
+}
+
+export interface CollabPeerPresence {
+  peerId: string;
+  name: string;
+  color: string;
+  isHost?: boolean;
+  selectedClipId: string | null;
+  playheadTime: number;
+  lastSeenAt: number;
 }
 
 function isClipCompatibleWithTrack(clipKind: ClipKind, trackKind: TrackKind): boolean {
@@ -228,12 +252,13 @@ function withHistory(
   const nextProject = updater(state.project);
   if (nextProject === state.project) return {};
   if (!recordHistory) {
-    return { project: nextProject, dirty: true };
+    return { project: nextProject, dirty: true, lastChangeFromRemote: false };
   }
   const nextPast = [...state.past, state.project].slice(-MAX_HISTORY);
   return {
     project: nextProject,
     dirty: true,
+    lastChangeFromRemote: false,
     past: nextPast,
     future: [],
   };
@@ -616,6 +641,10 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
   dirty: false,
   past: [],
   future: [],
+  collabStatus: 'offline',
+  collabRoomCode: null,
+  collabPeers: {},
+  lastChangeFromRemote: false,
 
   playheadTime: 0,
   isPlaying: false,
@@ -2610,4 +2639,98 @@ export const useProjectStore = create<ProjectStoreState>((set, get) => ({
         };
       })
     ),
+
+  setCollabSession: (patch) => set((s) => ({ ...s, ...patch })),
+
+  upsertCollabPeer: (peer) =>
+    set((s) => ({
+      collabPeers: { ...s.collabPeers, [peer.peerId]: peer },
+    })),
+
+  removeCollabPeer: (peerId) =>
+    set((s) => {
+      if (!s.collabPeers[peerId]) return s;
+      const next = { ...s.collabPeers };
+      delete next[peerId];
+      return { collabPeers: next };
+    }),
+
+  applyRemoteProjectSync: (remoteProject) => {
+    const manimClipsToRender: string[] = [];
+    set((s) => {
+      const localClips = s.project.clips;
+      const localTransitions = s.project.transitions ?? {};
+      const mergedClips: Record<string, TimelineClip> = {};
+
+      for (const [cid, rClip] of Object.entries(remoteProject.clips)) {
+        if (rClip.kind === 'manim' && rClip.manim) {
+          const lClip = localClips[cid];
+          const sameCode =
+            lClip?.manim &&
+            lClip.manim.code === rClip.manim.code &&
+            lClip.manim.cacheKey === rClip.manim.cacheKey;
+          if (sameCode && lClip.manim?.outputPath) {
+            mergedClips[cid] = {
+              ...rClip,
+              manim: {
+                ...rClip.manim,
+                outputPath: lClip.manim.outputPath,
+                contentBounds: lClip.manim.contentBounds,
+                renderStatus: lClip.manim.renderStatus,
+                lastError: lClip.manim.lastError,
+              },
+            };
+          } else {
+            mergedClips[cid] = {
+              ...rClip,
+              manim: {
+                ...rClip.manim,
+                outputPath: undefined,
+                renderStatus: 'idle',
+              },
+            };
+            manimClipsToRender.push(cid);
+          }
+        } else {
+          mergedClips[cid] = rClip;
+        }
+      }
+
+      const mergedTransitions: Record<string, TimelineTransition> = {};
+      for (const [tid, rTr] of Object.entries(remoteProject.transitions ?? {})) {
+        const lTr = localTransitions[tid];
+        if (
+          lTr &&
+          lTr.kind === rTr.kind &&
+          lTr.leftClipId === rTr.leftClipId &&
+          lTr.rightClipId === rTr.rightClipId &&
+          lTr.duration === rTr.duration &&
+          lTr.renderedMorphPath
+        ) {
+          mergedTransitions[tid] = {
+            ...rTr,
+            renderedMorphPath: lTr.renderedMorphPath,
+            morphStatus: lTr.morphStatus,
+          };
+        } else {
+          mergedTransitions[tid] = {
+            ...rTr,
+            renderedMorphPath: undefined,
+            morphStatus: rTr.kind.startsWith('manim_') ? 'idle' : undefined,
+          };
+        }
+      }
+
+      return {
+        project: {
+          ...remoteProject,
+          clips: mergedClips,
+          transitions: mergedTransitions,
+        },
+        dirty: true,
+        lastChangeFromRemote: true,
+      };
+    });
+    return manimClipsToRender;
+  },
 }));
