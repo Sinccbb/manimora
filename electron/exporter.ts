@@ -43,7 +43,7 @@ export async function exportProjectToMp4(
 ): Promise<ExportResult> {
   await cancelExport();
 
-  const { project, outputPath, preset } = req;
+  const { project, outputPath, preset, transparentOverlay = false } = req;
   const { width, height } = computeTargetResolution(
     project.settings.width,
     project.settings.height,
@@ -63,7 +63,10 @@ export async function exportProjectToMp4(
     for (const cid of track.clipIds) {
       const clip = project.clips[cid];
       if (!clip || clip.disabled) continue;
-      if (!track.hidden && track.kind !== 'audio') {
+      const includeVisualTrack = transparentOverlay
+        ? track.kind === 'overlay'
+        : track.kind !== 'audio';
+      if (!track.hidden && includeVisualTrack) {
         if (
           (clip.kind === 'video' || clip.kind === 'image') &&
           clip.assetId &&
@@ -98,17 +101,23 @@ export async function exportProjectToMp4(
   const args: string[] = ['-y', '-progress', 'pipe:1'];
   const filterParts: string[] = [];
 
-  // Base canvas color (and optional math grid)
-  const rawBg = (project.settings.backgroundColor || '#000000').trim();
-  const safeBg = /^#[0-9a-fA-F]{6}$/.test(rawBg) ? `0x${rawBg.slice(1)}` : 'black';
-  if (project.settings.canvasTheme === 'grid') {
+  // Base canvas: transparent RGBA when transparentOverlay is enabled, else solid color (+ optional grid)
+  if (transparentOverlay) {
     filterParts.push(
-      `color=c=${safeBg}:s=${width}x${height}:d=${totalDuration.toFixed(3)}:r=${fps},drawgrid=width=64:height=64:thickness=1:color=white@0.12[base0]`
+      `color=c=black@0.0:s=${width}x${height}:d=${totalDuration.toFixed(3)}:r=${fps},format=rgba[base0]`
     );
   } else {
-    filterParts.push(
-      `color=c=${safeBg}:s=${width}x${height}:d=${totalDuration.toFixed(3)}:r=${fps}[base0]`
-    );
+    const rawBg = (project.settings.backgroundColor || '#000000').trim();
+    const safeBg = /^#[0-9a-fA-F]{6}$/.test(rawBg) ? `0x${rawBg.slice(1)}` : 'black';
+    if (project.settings.canvasTheme === 'grid') {
+      filterParts.push(
+        `color=c=${safeBg}:s=${width}x${height}:d=${totalDuration.toFixed(3)}:r=${fps},drawgrid=width=64:height=64:thickness=1:color=white@0.12[base0]`
+      );
+    } else {
+      filterParts.push(
+        `color=c=${safeBg}:s=${width}x${height}:d=${totalDuration.toFixed(3)}:r=${fps}[base0]`
+      );
+    }
   }
 
   let inputIdx = 0;
@@ -240,8 +249,9 @@ export async function exportProjectToMp4(
     const enableStart = visibleStart.toFixed(3);
     const endTime = Math.max(visibleStart, visibleEnd).toFixed(3);
 
+    const overlayFmt = transparentOverlay ? ':format=rgb' : '';
     filterParts.push(
-      `[${lastVideoLabel}][${prepLabel}]overlay=x='${overlayX}':y='${overlayY}':enable='between(t,${enableStart},${endTime})':eof_action=pass[${outLabel}]`
+      `[${lastVideoLabel}][${prepLabel}]overlay=x='${overlayX}':y='${overlayY}':enable='between(t,${enableStart},${endTime})':eof_action=pass${overlayFmt}[${outLabel}]`
     );
 
     lastVideoLabel = outLabel;
@@ -250,7 +260,9 @@ export async function exportProjectToMp4(
 
   // Overlay any rendered Manim morph transitions
   const morphTransitions = Object.values(project.transitions ?? {}).filter(
-    (tr) => Boolean(tr.renderedMorphPath)
+    (tr) =>
+      Boolean(tr.renderedMorphPath) &&
+      (!transparentOverlay || project.tracks[tr.trackId]?.kind === 'overlay')
   );
   for (let m = 0; m < morphTransitions.length; m++) {
     const tr = morphTransitions[m];
@@ -261,8 +273,9 @@ export async function exportProjectToMp4(
     filterParts.push(
       `[${inputIdx}:v]setpts=PTS-STARTPTS+${tr.startTime.toFixed(3)}/TB,scale=${width}:${height}:force_original_aspect_ratio=decrease,format=rgba[${mPrep}]`
     );
+    const overlayFmt = transparentOverlay ? ':format=rgb' : '';
     filterParts.push(
-      `[${lastVideoLabel}][${mPrep}]overlay=x=(W-w)/2:y=(H-h)/2:enable='between(t,${tr.startTime.toFixed(3)},${endT})':eof_action=pass[${mOut}]`
+      `[${lastVideoLabel}][${mPrep}]overlay=x=(W-w)/2:y=(H-h)/2:enable='between(t,${tr.startTime.toFixed(3)},${endT})':eof_action=pass${overlayFmt}[${mOut}]`
     );
     lastVideoLabel = mOut;
     inputIdx++;
@@ -373,22 +386,48 @@ export async function exportProjectToMp4(
   args.push('-filter_complex', filterParts.join(';'));
   args.push('-map', `[${lastVideoLabel}]`);
   if (hasAudioOutput) {
-    args.push('-map', '[aout]', '-c:a', 'aac', '-b:a', '192k');
+    if (transparentOverlay) {
+      args.push('-map', '[aout]', '-c:a', 'libopus', '-b:a', '192k');
+    } else {
+      args.push('-map', '[aout]', '-c:a', 'aac', '-b:a', '192k');
+    }
   }
 
-  args.push(
-    '-c:v',
-    'libx264',
-    '-preset',
-    preset === 'draft_720p' ? 'veryfast' : 'medium',
-    '-crf',
-    preset === 'draft_720p' ? '23' : '18',
-    '-pix_fmt',
-    'yuv420p',
-    '-t',
-    totalDuration.toFixed(3),
-    outputPath
-  );
+  if (transparentOverlay) {
+    args.push(
+      '-c:v',
+      'libvpx-vp9',
+      '-pix_fmt',
+      'yuva420p',
+      '-auto-alt-ref',
+      '0',
+      '-crf',
+      preset === 'draft_720p' ? '28' : '18',
+      '-b:v',
+      '0',
+      '-deadline',
+      'good',
+      '-cpu-used',
+      preset === 'draft_720p' ? '4' : '2',
+      '-t',
+      totalDuration.toFixed(3),
+      outputPath
+    );
+  } else {
+    args.push(
+      '-c:v',
+      'libx264',
+      '-preset',
+      preset === 'draft_720p' ? 'veryfast' : 'medium',
+      '-crf',
+      preset === 'draft_720p' ? '23' : '18',
+      '-pix_fmt',
+      'yuv420p',
+      '-t',
+      totalDuration.toFixed(3),
+      outputPath
+    );
+  }
 
   onProgress(5, 'Starting FFmpeg export...');
 

@@ -25,8 +25,8 @@ const api: ElectronAPI = {
   loadAutosave: () => ipcRenderer.invoke('project:load-autosave'),
   clearAutosave: () => ipcRenderer.invoke('project:clear-autosave'),
   getRecentProjects: () => ipcRenderer.invoke('project:get-recent'),
-  chooseExportPathDialog: (defaultName: string) =>
-    ipcRenderer.invoke('export:choose-path', defaultName),
+  chooseExportPathDialog: (defaultName: string, transparentOverlay?: boolean) =>
+    ipcRenderer.invoke('export:choose-path', defaultName, transparentOverlay),
   showInFolder: (filePath: string) =>
     ipcRenderer.invoke('shell:show-in-folder', filePath),
   saveVoiceover: (data: Uint8Array, durationSec: number) =>

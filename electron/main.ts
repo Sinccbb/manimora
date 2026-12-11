@@ -329,15 +329,25 @@ app.whenReady().then(() => {
     }
   });
 
-  ipcMain.handle('export:choose-path', async (_event, defaultName: string) => {
-    const res = await dialog.showSaveDialog({
-      title: 'Export Video (.mp4)',
-      defaultPath: `${defaultName || 'manimora-video'}.mp4`,
-      filters: [{ name: 'MP4 Video', extensions: ['mp4'] }],
-    });
-    if (res.canceled || !res.filePath) return { canceled: true };
-    return { canceled: false, filePath: res.filePath };
-  });
+  ipcMain.handle(
+    'export:choose-path',
+    async (_event, defaultName: string, transparentOverlay = false) => {
+      const baseName = defaultName || 'manimora-video';
+      const res = await dialog.showSaveDialog({
+        title: transparentOverlay
+          ? 'Export Transparent Overlay (.webm)'
+          : 'Export Video (.mp4)',
+        defaultPath: transparentOverlay
+          ? `${baseName}-overlay.webm`
+          : `${baseName}.mp4`,
+        filters: transparentOverlay
+          ? [{ name: 'Transparent WebM (VP9 Alpha)', extensions: ['webm'] }]
+          : [{ name: 'MP4 Video', extensions: ['mp4'] }],
+      });
+      if (res.canceled || !res.filePath) return { canceled: true };
+      return { canceled: false, filePath: res.filePath };
+    }
+  );
 
   ipcMain.handle('shell:show-in-folder', async (_event, filePath: string) => {
     if (filePath) {

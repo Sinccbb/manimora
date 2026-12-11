@@ -10,6 +10,7 @@ interface ExportModalProps {
 export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
   const project = useProjectStore((s) => s.project);
   const [preset, setPreset] = useState<ExportPreset>('hq_1080p');
+  const [transparentOverlay, setTransparentOverlay] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState<{ percent: number; message: string } | null>(null);
   const [donePath, setDonePath] = useState<string | null>(null);
@@ -28,7 +29,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
     setDonePath(null);
 
     const pathRes = await window.manimora.chooseExportPathDialog(
-      project.settings.name || 'manimora-export'
+      project.settings.name || 'manimora-export',
+      transparentOverlay
     );
     if (pathRes.canceled || !pathRes.filePath) return;
 
@@ -40,6 +42,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
         project,
         outputPath: pathRes.filePath,
         preset,
+        transparentOverlay,
       });
       if (res.canceled) {
         setProgress(null);
@@ -66,7 +69,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
         <div className="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
             <Download className="w-4 h-4 text-teal-400" />
-            Export Video (.mp4)
+            {transparentOverlay
+              ? 'Export Transparent Overlay (.webm)'
+              : 'Export Video (.mp4)'}
           </h3>
           <button
             onClick={handleCancel}
@@ -105,11 +110,36 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
               >
                 <div className="font-semibold">Social Media 1080p HQ</div>
                 <div className="text-[11px] opacity-75 mt-0.5">
-                  {project.settings.width}×{project.settings.height} MP4
+                  {project.settings.width}×{project.settings.height}{' '}
+                  {transparentOverlay ? 'WebM Alpha' : 'MP4'}
                 </div>
               </button>
             </div>
           </div>
+
+          <label
+            className={`p-3 rounded-xl border flex items-start gap-2.5 cursor-pointer transition-colors ${
+              transparentOverlay
+                ? 'border-teal-500/70 bg-teal-500/10 text-zinc-100'
+                : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700'
+            } ${exporting ? 'opacity-60 pointer-events-none' : ''}`}
+          >
+            <input
+              type="checkbox"
+              checked={transparentOverlay}
+              disabled={exporting}
+              onChange={(e) => setTransparentOverlay(e.target.checked)}
+              className="mt-0.5 accent-teal-500 rounded"
+            />
+            <div className="space-y-0.5">
+              <div className="font-semibold">
+                Transparent Overlay Only (manim -t)
+              </div>
+              <div className="text-[11px] text-zinc-400 leading-relaxed">
+                Hanya mengekspor track Overlay (equation Manim, shapes, teks) dengan background transparan (.webm alpha) — track Video latar belakang dilewati.
+              </div>
+            </div>
+          </label>
 
           {progress && (
             <div className="space-y-1.5">
@@ -170,7 +200,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ onClose }) => {
               onClick={handleStartExport}
               className="px-4 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-xs font-semibold text-zinc-950"
             >
-              Export MP4
+              {transparentOverlay ? 'Export WebM Alpha' : 'Export MP4'}
             </button>
           )}
         </div>

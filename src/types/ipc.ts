@@ -101,6 +101,7 @@ export interface ExportRequest {
   project: ProjectData;
   outputPath: string;
   preset: ExportPreset;
+  transparentOverlay?: boolean;
 }
 
 export interface ExportProgressEvent {
@@ -150,7 +151,10 @@ export interface ElectronAPI {
   loadAutosave: () => Promise<AutosaveLoadResult>;
   clearAutosave: () => Promise<void>;
   getRecentProjects: () => Promise<RecentProjectEntry[]>;
-  chooseExportPathDialog: (defaultName: string) => Promise<{
+  chooseExportPathDialog: (
+    defaultName: string,
+    transparentOverlay?: boolean
+  ) => Promise<{
     canceled: boolean;
     filePath?: string;
   }>;
